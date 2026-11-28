@@ -53,6 +53,13 @@ public sealed class ClipboardListenerService
     private readonly StringBuilder _titleBuffer = new(256);
 
     private const int DedupWindowMs = 800;
+    /// <summary>
+    /// 复制键证据窗口：同内容重复入队时，若此窗口内钩子记录过 Ctrl+C / Ctrl+Insert，
+    /// 判定为用户有意重复复制（放行产生第二条），否则视为应用伪影重播（去重）。
+    /// 取 1s：Word 等应用的剪贴板更新紧随复制键之后（延迟渲染的文本格式同步极快），
+    /// 而"复制→粘贴→编辑"连招触发的伪影重播大多落在 1s 之外。
+    /// </summary>
+    private const int CopyIntentWindowMs = 1000;
     private const int ImageDedupWindowMs = 1500;
     private const int MaxImageDimension = 4096; // 单边像素上限，防超大图片拖慢
 
@@ -140,11 +147,15 @@ public sealed class ClipboardListenerService
         if (!isAdoption && _state.IsPasteEcho(text))
             return new CaptureOutcome(CaptureStatus.Suppressed);
 
-        // 目标集合中已存在相同文本（Word 等应用在文档变更后可能重复广播同一剪贴板内容）：
-        // 监听路径据此不重复入队；收编路径定位已有条目并顺带查置顶（收编幂等——
-        // 内容已存在时就地带用户去看它，而不是再排一份重复项）。
+        // 目标集合中已存在相同文本的处理分两路：
+        // - 收编路径：幂等——定位已有条目并顺带查置顶（内容已存在时就地带用户去看它）
+        // - 监听路径：默认去重（v7.1 修复 Word 回车等重广播伪影），但若 CopyIntentWindowMs
+        //   内钩子记录过复制键，判定为用户有意重复复制 → 放行产生第二条
+        //   （表单里同一值要粘两次是真实需求；Word 伪影没有键盘信号，仍被去重）
+        bool copyIntent = !isAdoption
+            && Environment.TickCount64 - _state.LastCopyHotkeyTicks < CopyIntentWindowMs;
         var existing = TryFindQueuedText(text, includePinned: isAdoption);
-        if (existing != null)
+        if (existing != null && !copyIntent)
             return new CaptureOutcome(CaptureStatus.AlreadyInQueue, existing);
 
         // 重复抑制：短窗口内同一文本（应用一次复制触发多次 WM_CLIPBOARDUPDATE）。

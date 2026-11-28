@@ -17,6 +17,8 @@ internal static class Constants
     public const int WM_HOTKEY = 0x0312;
 
     // 虚拟键码
+    public const int VK_C = 0x43;
+    public const int VK_INSERT = 0x2D;
     public const int VK_V = 0x56;
     public const int VK_Z = 0x5A;
     public const int VK_CONTROL = 0x11;

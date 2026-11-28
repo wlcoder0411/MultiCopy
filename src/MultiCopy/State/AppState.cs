@@ -290,6 +290,14 @@ public sealed class AppState
     public volatile bool IsWritingClipboard;
 
     /// <summary>
+    /// 最近一次全局复制键（Ctrl+C / Ctrl+Insert）的 TickCount64，0=从未。
+    /// 由键盘钩子写入、监听器读取：同内容重复入队时，以此区分"用户有意重复复制"
+    /// （放行）与"应用伪影重播"（如 Word 回车后重广播，继续去重，见 ClipboardListenerService）。
+    /// 写读双方同在 UI 线程（钩子回调与剪贴板消息同线程调度），无需 volatile/锁。
+    /// </summary>
+    public long LastCopyHotkeyTicks;
+
+    /// <summary>
     /// 防钩子重入：PasteExecutor 用 SendInput 模拟 Ctrl+V 时置位，钩子检测到则放行不拦截。
     /// </summary>
     public volatile bool IsSimulatingPaste;

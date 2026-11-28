@@ -59,6 +59,13 @@ public sealed class KeyboardHookService : IDisposable
             bool ctrl = (Win32.GetKeyState(Constants.VK_CONTROL) & 0x8000) != 0;
             bool shift = (Win32.GetKeyState(Constants.VK_SHIFT) & 0x8000) != 0;
 
+            // 全局记录复制键：监听器据此区分"用户有意重复复制同一内容"与
+            // "应用伪影重播"（Word 回车后重广播等，无键盘信号）——见 CaptureText。
+            // 终端里 Ctrl+C 是中断不是复制：记录了也无妨，时间戳只在
+            // "同内容剪贴板更新紧随其后"时才被消费。
+            if (ctrl && (vk == Constants.VK_C || vk == Constants.VK_INSERT))
+                _state.LastCopyHotkeyTicks = Environment.TickCount64;
+
             // 自己用 SendInput 模拟的 Ctrl+V，放行不拦截（防重入）
             if (_state.IsSimulatingPaste)
             {
