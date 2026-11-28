@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6.svg)](#)
-[![Version](https://img.shields.io/badge/version-8.2-brightgreen.svg)](../../releases)
+[![Version](https://img.shields.io/badge/version-8.3-brightgreen.svg)](../../releases)
 
 ![MultiCopy 主界面（暗色主题）](docs/screenshots/origin.png)
 
@@ -92,7 +92,7 @@ MultiCopy 解决一个常见痛点：整理资料、填写表单、收集素材�
 
 ### 方式一：安装包（推荐普通用户）
 
-前往 [Releases](../../releases) 下载 `MultiCopySetup-8.2.exe`，双击安装即可。安装包支持中文界面、桌面快捷方式、开机自启选项。
+前往 [Releases](../../releases) 下载 `MultiCopySetup-8.3.exe`，双击安装即可。安装包支持中文界面、桌面快捷方式、开机自启选项。
 
 ### 方式二：绿色免安装
 
@@ -255,6 +255,13 @@ publish.ps1                    一键发布脚本（本地使用）
 - **拖拽导出**：OLE `DataObject` 提供 `UnicodeText / Text / HTML`；图片额外写入临时 PNG 并附带 `FileDrop`
 
 ## 更新日志
+
+### v8.3
+
+- **修复：同一段文字重复复制无法再次入队**——v7.1 的集合内容去重把"用户有意重复复制"与"Word 回车等应用伪影重播"一并静默丢弃
+  - 键盘钩子全局记录 `Ctrl+C` / `Ctrl+Insert`：1 秒内有过复制键的同内容重复复制判为有意，放行产生第二条
+  - 无键盘信号的伪影重播仍被去重（v7.1 修复不回退）；右键菜单"复制"无键盘信号，此类重复仍会被去重
+- 收编幂等与 800ms 爆发窗口（单次复制触发的多次广播只入队一条）行为不变
 
 ### v8.2
 
