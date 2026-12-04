@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-11.0-512BD4.svg)](https://dotnet.microsoft.com/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6.svg)](#)
-[![Version](https://img.shields.io/badge/version-8.3-brightgreen.svg)](../../releases)
+[![Version](https://img.shields.io/badge/version-8.4-brightgreen.svg)](../../releases)
 
 ![MultiCopy 主界面（暗色主题）](docs/screenshots/origin.png)
 
@@ -92,7 +92,7 @@ MultiCopy 解决一个常见痛点：整理资料、填写表单、收集素材�
 
 ### 方式一：安装包（推荐普通用户）
 
-前往 [Releases](../../releases) 下载 `MultiCopySetup-8.3.exe`，双击安装即可。安装包支持中文界面、桌面快捷方式、开机自启选项。
+前往 [Releases](../../releases) 下载 `MultiCopySetup-8.4.exe`，双击安装即可。安装包支持中文界面、桌面快捷方式、开机自启选项。
 
 ### 方式二：绿色免安装
 
@@ -257,6 +257,19 @@ publish.ps1                    一键发布脚本（本地使用）
 - **拖拽导出**：OLE `DataObject` 提供 `UnicodeText / Text / HTML`；图片额外写入临时 PNG 并附带 `FileDrop`
 
 ## 更新日志
+
+### v8.4
+
+- **数据韧性**：配置文件读取失败时不再删除原文件，改为隔离为 `<文件名>.corrupt-时间戳` 供人工抢救
+  - 原子替换被中断（进程被强杀、断电）留下的备份会在启动时自动恢复，按「新 → 旧」依次尝试：自身 `.tmp` → 主文件 → Windows 的 `~RF*.TMP`
+  - 文件只是暂时读不出来（被占用、权限不足）不会被当成损坏，原样保留等下次重试
+  - 发生过损坏隔离时跳过本次孤儿图片清理，避免删掉被隔离索引引用的图片
+- **修复：前缀序号跨重启丢失**——序号此前只在打开设置对话框并点「确定」时才写盘，重启后回落到起始值；现在窗口收起与退出时各回写一次
+- **出队顺序与列表编号对齐**——未选中分组时 `Ctrl+V` 改为按界面展示顺序（未分组 → 各分组，组内按入队先后）出队，不再出现「编号 2 的先被粘走」
+  - 编号覆盖全部条目，而置顶项与置顶分组内的项不参与自动出队：下一次 `Ctrl+V` 粘的是**编号最小的可出队项**
+  - 已知变化：分组拖拽重排、置顶/取消置顶分组会改变 `Ctrl+V` 的出队先后（始终与界面编号一致）
+- **性能**：图片内容哈希与缩略图改为惰性计算——从磁盘加载置顶/分组图片不再逐张算全图 SHA256，启动更快；搜索按键与切换标签只重建列表行，不再重算编号与相对时间
+- 内部整理：置顶与分组两套存储实现合并为一份；主窗口 / 片段库 / 速取窗 / 预览窗的「不抢焦点」激活逻辑收敛为一份；升级到 .NET 11 / C# 15
 
 ### v8.3
 
