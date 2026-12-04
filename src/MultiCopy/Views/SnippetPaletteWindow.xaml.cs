@@ -69,26 +69,8 @@ public partial class SnippetPaletteWindow : Window
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) return;
 
-            IntPtr fg = Win32.GetForegroundWindow();
-            if (fg != IntPtr.Zero && fg != hwnd)
-            {
-                uint fgThread = Win32.GetWindowThreadProcessId(fg, out _);
-                uint ourThread = Win32.GetCurrentThreadId();
-                if (fgThread != ourThread)
-                {
-                    Win32.AttachThreadInput(fgThread, ourThread, true);
-                    Win32.SetForegroundWindow(hwnd);
-                    Win32.AttachThreadInput(fgThread, ourThread, false);
-                }
-                else
-                {
-                    Win32.SetForegroundWindow(hwnd);
-                }
-            }
-            else
-            {
-                Win32.SetForegroundWindow(hwnd);
-            }
+            // 跨进程强制激活（与主窗口、片段库共用同一实现）
+            WindowFocus.ForceForeground(hwnd);
 
             Activate();
             SearchBox.Focus();

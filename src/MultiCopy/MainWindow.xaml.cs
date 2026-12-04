@@ -102,6 +102,8 @@ public partial class MainWindow : Window
                 CloseImagePreview(); // 预览窗不独立存活，随主窗口隐藏一并关闭
                 HintPopup.IsOpen = false;
                 SaveWindowState();
+                // 收起窗口是「用户离开」的自然检查点：把前缀序号当前值回写一次
+                (Application.Current as App)?.CheckpointPrefixSequence();
             }
             _targetHwndBeforeSearch = IntPtr.Zero;
         };
@@ -419,37 +421,15 @@ public partial class MainWindow : Window
             // 1. 先记录当前前台窗口（用户所在应用）—— 必须在 SetForegroundWindow 之前
             if (!_searchActive)
             {
-                _targetHwndBeforeSearch = Win32.GetForegroundWindow();
-                if (_targetHwndBeforeSearch == hwnd) _targetHwndBeforeSearch = IntPtr.Zero;
+                _targetHwndBeforeSearch = WindowFocus.RecordForegroundExcluding(hwnd);
                 _searchActive = true; // 置位，使后续 SearchBox_GotFocus 跳过重复记录
             }
 
-            // 2. 移除 WS_EX_NOACTIVATE（窗口才能被激活、搜索框才能接收键盘输入）
-            IntPtr ex = Win32.GetWindowLongCompat(hwnd, Constants.GWL_EXSTYLE);
-            int style = ex.ToInt32() & ~Constants.WS_EX_NOACTIVATE;
-            Win32.SetWindowLongCompat(hwnd, Constants.GWL_EXSTYLE, new IntPtr(style));
+            // 2. 摘掉 WS_EX_NOACTIVATE（窗口才能被激活、搜索框才能接收键盘输入）
+            WindowFocus.RemoveNoActivate(hwnd);
 
-            // 3. AttachThreadInput 跨进程强制激活（与 SearchBox_GotFocus 一致）
-            IntPtr fg = Win32.GetForegroundWindow();
-            if (fg != IntPtr.Zero && fg != hwnd)
-            {
-                uint fgThread = Win32.GetWindowThreadProcessId(fg, out _);
-                uint ourThread = Win32.GetCurrentThreadId();
-                if (fgThread != ourThread)
-                {
-                    Win32.AttachThreadInput(fgThread, ourThread, true);
-                    Win32.SetForegroundWindow(hwnd);
-                    Win32.AttachThreadInput(fgThread, ourThread, false);
-                }
-                else
-                {
-                    Win32.SetForegroundWindow(hwnd);
-                }
-            }
-            else
-            {
-                Win32.SetForegroundWindow(hwnd);
-            }
+            // 3. 跨进程强制激活
+            WindowFocus.ForceForeground(hwnd);
 
             // 4. 聚焦搜索框（_searchActive 已 true，GotFocus 不会重复记录目标）
             SearchBox.Focus();
@@ -620,62 +600,34 @@ public partial class MainWindow : Window
     {
         try
         {
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            IntPtr ex = Win32.GetWindowLongCompat(hwnd, Constants.GWL_EXSTYLE);
-            int style = ex.ToInt32() | Constants.WS_EX_NOACTIVATE;
-            Win32.SetWindowLongCompat(hwnd, Constants.GWL_EXSTYLE, new IntPtr(style));
+            WindowFocus.ApplyNoActivate(new WindowInteropHelper(this).Handle);
             // SetWindowLong 改写扩展样式后重新断言置顶，避免实际 Z 序掉队
             EnsureTopmost();
         }
         catch
         {
-            // 失败则退化为普通置顶窗口（点选粘贴焦点处理可能不稳，但不崩溃）
+            // 取句柄本身可能抛（窗口尚未 SourceInitialized）：不影响其它功能
         }
     }
 
     /// <summary>移除 WS_EX_NOACTIVATE 并强制激活窗口，让搜索框能接收键盘输入。</summary>
     private void SearchBox_GotFocus(object sender, RoutedEventArgs e)
     {
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
         if (!_searchActive)
         {
             // 首次获焦：记录当前前台窗口（目标应用），后续点列表项粘贴时把焦点还给它
-            _targetHwndBeforeSearch = Win32.GetForegroundWindow();
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            if (_targetHwndBeforeSearch == hwnd) _targetHwndBeforeSearch = IntPtr.Zero;
+            _targetHwndBeforeSearch = WindowFocus.RecordForegroundExcluding(hwnd);
             _searchActive = true;
         }
         try
         {
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            // 1. 移除 WS_EX_NOACTIVATE
-            IntPtr ex = Win32.GetWindowLongCompat(hwnd, Constants.GWL_EXSTYLE);
-            int style = ex.ToInt32() & ~Constants.WS_EX_NOACTIVATE;
-            Win32.SetWindowLongCompat(hwnd, Constants.GWL_EXSTYLE, new IntPtr(style));
-            // 改写扩展样式后重新断言置顶，防止实际 Z 序掉队
+            // 1. 摘掉 WS_EX_NOACTIVATE；改写扩展样式后重新断言置顶，防止实际 Z 序掉队
+            WindowFocus.RemoveNoActivate(hwnd);
             EnsureTopmost();
 
-            // 2. 强制激活窗口：用 AttachThreadInput 把前台线程的输入状态附加到本线程
-            //    （SetForegroundWindow 在跨进程时通常被 Windows 限制，AttachThreadInput 是经典绕过）
-            IntPtr fg = Win32.GetForegroundWindow();
-            if (fg != IntPtr.Zero && fg != hwnd)
-            {
-                uint fgThread = Win32.GetWindowThreadProcessId(fg, out _);
-                uint ourThread = Win32.GetCurrentThreadId();
-                if (fgThread != ourThread)
-                {
-                    Win32.AttachThreadInput(fgThread, ourThread, true);
-                    Win32.SetForegroundWindow(hwnd);
-                    Win32.AttachThreadInput(fgThread, ourThread, false);
-                }
-                else
-                {
-                    Win32.SetForegroundWindow(hwnd);
-                }
-            }
-            else
-            {
-                Win32.SetForegroundWindow(hwnd);
-            }
+            // 2. 跨进程强制激活窗口（集中实现在 WindowFocus）
+            WindowFocus.ForceForeground(hwnd);
         }
         catch
         {
@@ -733,37 +685,8 @@ public partial class MainWindow : Window
             return true;
         }
 
-        try
-        {
-            uint targetThread = Win32.GetWindowThreadProcessId(target, out _);
-            uint ourThread = Win32.GetCurrentThreadId();
-            if (targetThread != ourThread)
-            {
-                Win32.AttachThreadInput(ourThread, targetThread, true);
-                Win32.SetForegroundWindow(target);
-                Win32.AttachThreadInput(ourThread, targetThread, false);
-            }
-            else
-            {
-                Win32.SetForegroundWindow(target);
-            }
-
-            // 轮询等待前台切换真正完成（上限 200ms，切换成功即提前退出）。
-            // 固定 Sleep(30) 不验证切换结果：SetForegroundWindow 在前台锁下可能
-            // 静默失败，此时注入的 Ctrl+V 会发给切换前的窗口（甚至 MultiCopy 自身），
-            // 造成"出队了却没粘上"。识别失败则返回 false，让调用方保留该项。
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            while (Win32.GetForegroundWindow() != target && sw.ElapsedMilliseconds < 200)
-            {
-                System.Threading.Thread.Sleep(5);
-            }
-        }
-        catch
-        {
-            // 失败不阻塞粘贴（尽力发送）
-        }
-
-        bool ok = Win32.GetForegroundWindow() == target;
+        // 切换并轮询确认（上限 200ms）。失败时如实返回 false，让调用方保留该项待重试。
+        bool ok = WindowFocus.SwitchToTargetAndVerify(target, 200);
         // 仅成功时消费记录；失败时保留 _targetHwndBeforeSearch，下次点击列表项
         // 自动重试切换——避免"一次失败后 target 被清零、前台仍是自身、后续点击
         // 恒返回 false"的软死循环（用户反复点击无反应）。

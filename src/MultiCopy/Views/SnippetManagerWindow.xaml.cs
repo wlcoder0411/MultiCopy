@@ -44,14 +44,12 @@ public partial class SnippetManagerWindow : Window
         RefreshList();
     }
 
-    // ---------- 焦点机制（照搬主窗口 NOACTIVATE + 搜索激活模式） ----------
+    // ---------- 焦点机制（与主窗口共用 WindowFocus，行为只有一份） ----------
 
     private void ApplyNoActivate()
     {
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
-        IntPtr ex = Win32.GetWindowLongCompat(hwnd, Constants.GWL_EXSTYLE);
-        int style = ex.ToInt32() | Constants.WS_EX_NOACTIVATE;
-        Win32.SetWindowLongCompat(hwnd, Constants.GWL_EXSTYLE, new IntPtr(style));
+        WindowFocus.ApplyNoActivate(hwnd);
     }
 
     /// <summary>移除 NOACTIVATE 并强制激活窗口，聚焦搜索框（仅在用户主动点击搜索框时调用）。</summary>
@@ -62,35 +60,15 @@ public partial class SnippetManagerWindow : Window
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
 
             // 1. 记录激活前的前台窗口为粘贴目标（必须先于 SetForegroundWindow）
-            IntPtr fg = Win32.GetForegroundWindow();
-            if (fg != IntPtr.Zero && fg != hwnd) _targetHwnd = fg;
+            IntPtr fg = WindowFocus.RecordForegroundExcluding(hwnd);
+            if (fg != IntPtr.Zero) _targetHwnd = fg;
 
-            // 2. 移除 WS_EX_NOACTIVATE（否则窗口无法激活、搜索框收不到键盘输入）
-            IntPtr ex = Win32.GetWindowLongCompat(hwnd, Constants.GWL_EXSTYLE);
-            int style = ex.ToInt32() & ~Constants.WS_EX_NOACTIVATE;
-            Win32.SetWindowLongCompat(hwnd, Constants.GWL_EXSTYLE, new IntPtr(style));
+            // 2. 摘掉 WS_EX_NOACTIVATE（否则窗口无法激活、搜索框收不到键盘输入）
+            WindowFocus.RemoveNoActivate(hwnd);
             _activated = true;
 
-            // 3. AttachThreadInput 跨进程强制激活（与主窗口 BringUpAndFocusSearch 一致）
-            if (fg != IntPtr.Zero && fg != hwnd)
-            {
-                uint fgThread = Win32.GetWindowThreadProcessId(fg, out _);
-                uint ourThread = Win32.GetCurrentThreadId();
-                if (fgThread != ourThread)
-                {
-                    Win32.AttachThreadInput(fgThread, ourThread, true);
-                    Win32.SetForegroundWindow(hwnd);
-                    Win32.AttachThreadInput(fgThread, ourThread, false);
-                }
-                else
-                {
-                    Win32.SetForegroundWindow(hwnd);
-                }
-            }
-            else
-            {
-                Win32.SetForegroundWindow(hwnd);
-            }
+            // 3. 跨进程强制激活
+            WindowFocus.ForceForeground(hwnd);
 
             // 4. 聚焦搜索框
             SnippetSearchBox.Focus();

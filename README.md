@@ -3,7 +3,7 @@
 > Windows 桌面多段复制粘贴工具：连续复制多条文本或图片，再按队列顺序或选择性粘贴。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-11.0-512BD4.svg)](https://dotnet.microsoft.com/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6.svg)](#)
 [![Version](https://img.shields.io/badge/version-8.3-brightgreen.svg)](../../releases)
 
@@ -98,7 +98,7 @@ MultiCopy 解决一个常见痛点：整理资料、填写表单、收集素材�
 
 前往 [Releases](../../releases) 下载绿色版压缩包，解压后双击 `MultiCopy.exe` 直接运行。单文件自包含，无需安装 .NET 运行时。
 
-> 单文件 exe 已内嵌 .NET 10 WPF 运行时，首次启动会解压到临时目录，慢 1–3 秒属正常。
+> 单文件 exe 已内嵌 .NET 11 WPF 运行时，首次启动会解压到临时目录，慢 1–3 秒属正常。
 
 ## 快速上手
 
@@ -188,10 +188,10 @@ MultiCopy 解决一个常见痛点：整理资料、填写表单、收集素材�
 
 ### 环境要求
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)（Windows，10.0.100+）
+- [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)（Windows，11.0.100+）
 - （可选）[Inno Setup 6](https://jrsoftware.org/isdl.php)：用于生成安装包
 
-`global.json` 已锁定 SDK 10 功能带，保证构建可复现。
+`global.json` 已锁定 SDK 11 功能带，保证构建可复现。
 
 ### 编译运行
 
@@ -208,13 +208,13 @@ dotnet run --project src\MultiCopy\MultiCopy.csproj
 dotnet publish src\MultiCopy\MultiCopy.csproj -p:PublishProfile=win-x64-selfcontained
 ```
 
-产物为 `publish\win-x64\MultiCopy.exe`（单文件自包含）。首次自包含发布需要联网拉取 .NET 10 运行时包，成功一次后会进入本地 NuGet 缓存，之后可离线发布。
+产物为 `publish\win-x64\MultiCopy.exe`（单文件自包含）。首次自包含发布需要联网拉取 .NET 11 运行时包，成功一次后会进入本地 NuGet 缓存，之后可离线发布。
 
 也可运行项目根目录的 `publish.ps1` 一键生成绿色版 zip 与 Inno Setup 安装包。
 
 ## 技术栈
 
-- **.NET 10** + **WPF**（Windows 桌面，C# 14）
+- **.NET 11** + **WPF**（Windows 桌面，C# 15）
 - [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) 8.3.2 — MVVM 框架
 - [Hardcodet.NotifyIcon.Wpf](https://github.com/hardcodet/wpf-notifyicon) 1.1.0 — 托盘图标
 - **System.Text.Json** — 设置、置顶、分组的持久化
@@ -244,10 +244,12 @@ publish.ps1                    一键发布脚本（本地使用）
 
 - **复制采集**：`AddClipboardFormatListener` 注册监听，接收 `WM_CLIPBOARDUPDATE`；文本读取 `CF_UNICODETEXT`，图片按 `PNG > CF_DIBV5 > CF_DIB` 优先级读取
 - **按序粘贴**：低级键盘钩子 `WH_KEYBOARD_LL` 拦截 `Ctrl+V`，把队首写入剪贴板后放行原按键，目标应用读到的就是队首内容；用标志位防止自身写入回环与模拟按键重入
+- **出队顺序与列表编号一致**：未选中分组时，`Ctrl+V` 按界面展示顺序（未分组 → 各分组，组内按入队先后）出队，与列表左侧的 1..N 编号同一套顺序——不会再出现「编号 2 的先被粘走」。注意编号覆盖全部条目，而置顶项与置顶分组内的项不参与自动出队，所以下一次 `Ctrl+V` 粘的是**编号最小的可出队项**；选中分组时只在该组内按入队顺序出队
 - **不抢焦点**：主窗口使用 `WS_EX_NOACTIVATE`；点选粘贴时通过 `AttachThreadInput` / `SetForegroundWindow` 把焦点交还目标应用，再注入 `Ctrl+V`
 - **统一列表 + 标签栏**：分组以顶部横向标签栏呈现，列表仅保留「全部」视图的置顶小节标题行与内容行，由同一个 `ListBox` 渲染，选择、滚动与虚拟化由控件统一处理；标签选中态与活动分组指示（圆点）相互独立
 - **图像预览**：预览窗 `ShowActivated=False` + `WS_EX_NOACTIVATE`，与主窗口共用「不抢焦点」约定，弹出与交互不影响目标应用焦点和后续点选粘贴；悬停计时在鼠标按下/移开时取消，鼠标粘贴路径即时关闭预览，键盘路径保留跟随选中切换
 - **持久化**：`System.Text.Json` + `.tmp` 原子替换；图片按条目 Id 存为 PNG，且 Id 随索引一起落盘（跨会话稳定），启动时的孤儿清理不会误删有效图片；写盘延迟到键盘钩子返回后执行
+- **数据韧性**：配置文件读取失败时**不再删除原文件**，而是改名为 `<文件名>.corrupt-时间戳` 保留供人工抢救。原子替换被中断（进程被强杀、断电）会留下备份：自身的 `.tmp`（内容比主文件新）与 Windows 的 `~RF*.TMP`（替换下来的旧内容），启动时按「新 → 旧」依次尝试恢复；文件只是暂时读不出来（被占用、权限不足）不会被当成损坏，原样保留等下次重试
 - **后台采集**：窗口可见性与采集开关默认联动（隐藏即停采，避免日常复制粘贴被拦截）；「后台采集」只是给这次隐藏动作加一次性例外，窗口再次显示即复位，不落盘
 - **图片预编码**：图片编码是 O(W×H) 的重活，不在低级键盘钩子回调内做——队首图片在入队/出队时由后台线程预编码，钩子命中缓存只做剪贴板写入，未命中仅同步编码 `CF_DIB`，避免突破系统 `LowLevelHooksTimeout`（默认 300ms）拖慢全系统输入
 - **去重与回音抑制**：短窗口去重 + 目标集合内容去重（抑制 Word 回车后重广播等应用伪影）；1 秒内按过 `Ctrl+C` 的同内容重复复制视为有意入队，放行产生第二条；记录最近队列粘贴文本，抑制目标应用写回剪贴板造成的重复入队

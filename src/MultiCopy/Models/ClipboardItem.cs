@@ -96,16 +96,23 @@ public sealed partial class TextClipboardItem : ClipboardItem
 /// <summary>
 /// 图片剪贴板项。承载截图/复制的图片数据。
 /// Image 为深拷贝并 Freeze 的 BitmapSource（跨线程安全）。
-/// Thumbnail 为 96×96 缩略图（入队时一次性生成并 Freeze，供 UI 绑定，禁止实时解码）。
-/// ImageHash 为像素哈希，用于去重和持久化指纹。
+/// Thumbnail 为 96×96 缩略图（惰性生成并 Freeze，供 UI 绑定，禁止实时解码）。
+/// ImageHash 为像素哈希，用于去重和持久化指纹（惰性计算）。
+///
+/// 为什么惰性：哈希要对全图做 Bgra32 转换 + SHA256（1080p 约 20ms、4096² 约 150ms），
+/// 缩略图要整图重采样。两者在构造时急切算，会让「从磁盘加载置顶/分组图片」在 UI 线程上
+/// 逐张付费——20 张 1080p 置顶图就是约 1 秒的启动卡顿，而加载路径根本不需要它们。
+/// 真正需要哈希的只有两处：采集去重、图片成为队首时的编码缓存键，这两处都会按需触发。
+///
+/// 线程：所有成员仅在 UI 线程访问（与 ClipboardQueue / 键盘钩子回调同线程），惰性初始化无需加锁。
 /// </summary>
 public sealed partial class ImageClipboardItem : ClipboardItem
 {
     /// <summary>原始图片（已 Freeze，跨线程安全）。</summary>
     public BitmapSource Image { get; }
 
-    /// <summary>96×96 缩略图（已 Freeze，供 UI 绑定）。</summary>
-    public BitmapSource Thumbnail { get; }
+    /// <summary>96×96 缩略图（已 Freeze，供 UI 绑定）。首次访问时生成。</summary>
+    public BitmapSource Thumbnail => _thumbnail ??= BuildThumbnail(Image);
 
     /// <summary>图片宽度（像素）。</summary>
     public int Width { get; }
@@ -113,8 +120,17 @@ public sealed partial class ImageClipboardItem : ClipboardItem
     /// <summary>图片高度（像素）。</summary>
     public int Height { get; }
 
-    /// <summary>像素哈希，用于去重和持久化指纹。</summary>
-    public string ImageHash { get; }
+    /// <summary>像素哈希，用于去重和编码缓存键。首次访问时计算。</summary>
+    public string ImageHash => _imageHash ??= ComputeHash(Image);
+
+    /// <summary>
+    /// 已算出的哈希（未计算时为空串，**不触发计算**）。
+    /// 持久化写盘与变更指纹用它：这些路径不该为了填一个字段或比对一次指纹去算全图 SHA256。
+    /// </summary>
+    internal string ComputedHashOrEmpty => _imageHash ?? string.Empty;
+
+    private BitmapSource? _thumbnail;
+    private string? _imageHash;
 
     public ImageClipboardItem(BitmapSource image, string sourceApp, DateTime? createdAt = null)
         : base(sourceApp, createdAt)
@@ -122,8 +138,6 @@ public sealed partial class ImageClipboardItem : ClipboardItem
         Image = FreezeCopy(image);
         Width = Image.PixelWidth;
         Height = Image.PixelHeight;
-        Thumbnail = BuildThumbnail(Image);
-        ImageHash = ComputeHash(Image);
         Preview = $"截图 {Width}x{Height}";
     }
 
@@ -159,12 +173,13 @@ public sealed partial class ImageClipboardItem : ClipboardItem
     /// <summary>计算像素哈希（SHA256 over pixel bytes）。</summary>
     private static string ComputeHash(BitmapSource image)
     {
-        // 转为 Bgra32 提取像素字节
+        // 转为 Bgra32 后直接 CopyPixels 到托管数组。
+        // 早先多包了一层 WriteableBitmap，那会再复制一份全尺寸像素（4096² 约 64MB）却毫无必要：
+        // BitmapSource 本身就提供 CopyPixels(byte[], stride, offset)。
         var converted = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
-        var writable = new WriteableBitmap(converted);
-        int stride = writable.PixelWidth * 4;
-        byte[] pixels = new byte[stride * writable.PixelHeight];
-        writable.CopyPixels(pixels, stride, 0);
+        int stride = converted.PixelWidth * 4;
+        byte[] pixels = new byte[stride * converted.PixelHeight];
+        converted.CopyPixels(pixels, stride, 0);
 
         using var sha = System.Security.Cryptography.SHA256.Create();
         return Convert.ToHexString(sha.ComputeHash(pixels));

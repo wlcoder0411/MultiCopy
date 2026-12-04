@@ -24,8 +24,8 @@ public static class SettingsStorageService
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
-    /// <summary>默认设置：启用 + Alt+Z。</summary>
-    public static SettingsDto Default => new SettingsDto
+    /// <summary>默认设置：启用 + Alt+Z。工厂方法：每次返回新实例，调用方可自由修改。</summary>
+    public static SettingsDto CreateDefault() => new SettingsDto
     {
         HotkeyEnabled = true,
         Modifiers = (uint)HotkeyModifierKeys.Alt, // 0x0001
@@ -34,12 +34,12 @@ public static class SettingsStorageService
 
     public static SettingsDto Load()
     {
+        // 读不到（不存在 / 损坏且无可恢复备份）时返回默认值；损坏文件由 JsonFileStore 隔离保留
+        if (!JsonFileStore.TryLoad(FilePath, JsonOptions, out SettingsDto? dto, out string? rawJson) || dto == null)
+            return CreateDefault();
+
         try
         {
-            if (!File.Exists(FilePath)) return Default;
-            string json = File.ReadAllText(FilePath);
-            var dto = JsonSerializer.Deserialize<SettingsDto>(json, JsonOptions);
-            if (dto == null) return Default;
             // 合法性校验：主键不能为 0
             if (dto.Key <= 0) dto.Key = 0x5A;
             // 片段速取热键兜底：主键不能为 0
@@ -60,14 +60,13 @@ public static class SettingsStorageService
             if ((int)dto.Theme < (int)AppTheme.Dark || (int)dto.Theme > (int)AppTheme.Light)
                 dto.Theme = AppTheme.Dark;
             // 兼容旧版单选配置：检测到 pasteSuffixIsPostfix 字段时迁移
-            MigrateLegacySettings(json, dto);
+            if (rawJson != null) MigrateLegacySettings(rawJson, dto);
             return dto;
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[SettingsStorage] 加载失败，返回默认: {ex.Message}");
-            try { if (File.Exists(FilePath)) File.Delete(FilePath); } catch { }
-            return Default;
+            System.Diagnostics.Debug.WriteLine($"[SettingsStorage] 归一化失败，返回默认: {ex.Message}");
+            return CreateDefault();
         }
     }
 
@@ -106,32 +105,16 @@ public static class SettingsStorageService
         }
     }
 
-    public static void Save(SettingsDto settings)
-    {
-        try
-        {
-            Directory.CreateDirectory(AppDataDir);
-            string json = JsonSerializer.Serialize(settings, JsonOptions);
-            string tempPath = FilePath + ".tmp";
-            File.WriteAllText(tempPath, json);
-            if (File.Exists(FilePath)) File.Replace(tempPath, FilePath, null);
-            else File.Move(tempPath, FilePath);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[SettingsStorage] 保存失败: {ex.Message}");
-        }
-    }
+    /// <summary>原子写入设置。返回是否成功（失败时调用方不应推进「已写盘」标记）。</summary>
+    public static bool Save(SettingsDto settings)
+        => JsonFileStore.Save(FilePath, settings, JsonOptions);
 
-    /// <summary>
-    /// 增量更新设置：读取现有配置 → 仅修改指定字段 → 原子写回。
-    /// 避免调用方自行 new 完整 DTO 导致未填字段被默认值覆盖。
-    /// </summary>
-    public static void Update(Action<SettingsDto> mutate)
+    /// <summary>增量更新设置：读取现有配置 → 仅修改指定字段 → 原子写回。返回是否写盘成功。</summary>
+    public static bool Update(Action<SettingsDto> mutate)
     {
         var settings = Load();
         mutate(settings);
-        Save(settings);
+        return Save(settings);
     }
 
     /// <summary>持久化数据传输对象。</summary>

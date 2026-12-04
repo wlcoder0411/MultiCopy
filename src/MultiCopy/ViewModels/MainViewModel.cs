@@ -237,7 +237,7 @@ public sealed partial class MainViewModel : ObservableObject
         => RefreshAll(advanceIfMissing: true);
 
     partial void OnSearchTextChanged(string? value)
-        => RefreshAll(advanceIfMissing: false);
+        => RefreshFilterOnly();
 
     partial void OnSelectedEntryChanged(ClipboardListEntry? value)
         => OnPropertyChanged(nameof(SelectedItem));
@@ -354,14 +354,37 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 结构变化后的完整刷新（入队 / 出队 / 删除 / 置顶 / 分组增删改…）。
+    /// 只有这条路需要重建标签栏、重算列表编号与相对时间——它们都只随结构变化。
+    /// </summary>
     private void RefreshAll(bool advanceIfMissing)
     {
         // 先重建标签栏（选中项按 TabId 恢复），再按选中标签的范围重建行
         RebuildTabs();
-        RebuildRows(advanceIfMissing);
+        RefreshRowsAndStates(advanceIfMissing);
 
         RefreshCapacity();
         CanUndo = _queue.CanUndo;
+        UpdateOperationHint();
+
+        // 编号按展示顺序分配、相对时间按当前时刻格式化：两者都与过滤条件无关，
+        // 只在结构变化时重算（每次都要遍历全部条目并触发逐项 PropertyChanged）
+        RefreshDisplayIndexes();
+        UpdateRelativeTimes();
+    }
+
+    /// <summary>
+    /// 仅过滤条件变化后的轻量刷新（搜索关键字每次按键、切换标签）。
+    /// 标签栏结构、列表编号、相对时间、容量与撤销态都不随过滤变化，
+    /// 跳过它们可省掉每次按键对全部条目的两轮全表遍历与逐项通知。
+    /// </summary>
+    private void RefreshFilterOnly() => RefreshRowsAndStates(advanceIfMissing: false);
+
+    /// <summary>重建行集合并刷新由行推导出的状态（空状态、搜索无结果、空状态文案）。</summary>
+    private void RefreshRowsAndStates(bool advanceIfMissing)
+    {
+        RebuildRows(advanceIfMissing);
 
         AllEmpty = !Rows.OfType<ClipboardItemRow>().Any();
         ShowEmptyState = AllEmpty && !Rows.OfType<ClipboardHeaderRow>().Any();
@@ -371,11 +394,6 @@ public sealed partial class MainViewModel : ObservableObject
         var (emptyText, emptyHint) = BuildEmptyStateCopy();
         EmptyStateText = emptyText;
         EmptyStateHint = emptyHint;
-
-        UpdateOperationHint();
-
-        RefreshDisplayIndexes();
-        UpdateRelativeTimes();
     }
 
     /// <summary>
@@ -522,7 +540,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     public void RevealItem(ClipboardItem item)
     {
-        if (IsSearching) SearchText = null; // 触发 RefreshAll
+        if (IsSearching) SearchText = null; // 触发 RefreshFilterOnly
 
         var kind = SelectedTab?.Kind ?? ClipboardTabKind.All;
         bool visible = kind switch
@@ -727,7 +745,8 @@ public sealed partial class MainViewModel : ObservableObject
                 break;
         }
         RefreshActiveGroupFlags();
-        RefreshAll(advanceIfMissing: false);
+        // 切换标签只改过滤范围，结构未变 → 走轻量路径
+        RefreshFilterOnly();
     }
 
     /// <summary>把分组设为活动分组（新复制内容归入此组）。置顶分组不可设为活动分组。</summary>

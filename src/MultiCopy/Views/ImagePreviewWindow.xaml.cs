@@ -3,6 +3,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using MultiCopy.Models;
 using MultiCopy.Native;
+using MultiCopy.Services;
 
 namespace MultiCopy.Views;
 
@@ -125,14 +126,12 @@ public partial class ImagePreviewWindow : Window
     {
         try
         {
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            IntPtr ex = Win32.GetWindowLongCompat(hwnd, Constants.GWL_EXSTYLE);
-            int style = ex.ToInt32() | Constants.WS_EX_NOACTIVATE;
-            Win32.SetWindowLongCompat(hwnd, Constants.GWL_EXSTYLE, new IntPtr(style));
+            // 失败时 WindowFocus 内部已降级处理：退化为普通窗口（预览仍可用，仅弹出瞬间可能抢焦点）
+            WindowFocus.ApplyNoActivate(new WindowInteropHelper(this).Handle);
         }
         catch
         {
-            // 失败则退化为普通窗口（预览仍可用，仅弹出瞬间可能抢焦点）
+            // 取句柄本身可能抛（窗口尚未 SourceInitialized）
         }
     }
 }

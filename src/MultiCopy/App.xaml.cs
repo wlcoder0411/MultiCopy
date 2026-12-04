@@ -60,13 +60,19 @@ public partial class App : Application
         // 组装服务
         Queue = new ClipboardQueue();
         // 加载持久化的置顶项与分组（在 ViewModel 订阅 Changed 之前加载，避免触发不必要的 UI 刷新）
-        Queue.LoadPinned(PinnedStorageService.Load());
-        Queue.LoadGroups(GroupStorageService.Load());
+        Queue.LoadPinned(ClipboardStorageService.LoadPinned());
+        Queue.LoadGroups(ClipboardStorageService.LoadGroups());
         // 初始化指纹：避免首次普通队列变化触发对已加载置顶项/分组的冗余写盘
         _lastPinnedFingerprint = BuildPinnedFingerprint(Queue.PinnedItems);
         _lastGroupsFingerprint = BuildGroupsFingerprint(Queue.Groups);
-        // 统一清理孤儿图片：联合 PinnedItems + Groups 中的图片引用，避免互相误删
-        CleanupOrphanImagesUnified();
+        // 统一清理孤儿图片：联合 PinnedItems + Groups 中的图片引用，避免互相误删。
+        // 若本次启动发生过损坏隔离，被隔离的文件里引用的图片已不在内存中，
+        // 此时清理会把「留待人工抢救」的那份数据的图片一并删掉——因此跳过本次清理。
+        if (!JsonFileStore.AnyQuarantined)
+            CleanupOrphanImagesUnified();
+        // 预热已加载图片的内容哈希：哈希是全图 SHA256，绝不能在键盘钩子回调里首次触发
+        // （ImageEncodeCache 的键会读它）。放后台线程算，UI 线程与钩子都不受影响。
+        WarmLoadedImageHashes();
         ClipboardSvc = new ClipboardService();
         // 图片预编码缓存：图片编码是 O(W×H) 的重活，必须移出低级键盘钩子回调
         ImageCache = new ImageEncodeCache();
@@ -97,6 +103,8 @@ public partial class App : Application
         AppState.Instance.PrefixSequenceFormat = settings.PrefixSequenceFormat;
         AppState.Instance.PrefixSequencePosition = settings.PrefixSequencePosition;
         AppState.Instance.MaxQueueItems = settings.MaxQueueItems;
+        // 序号当前值：与磁盘对齐，后续只在检查点回写变化部分
+        _lastPersistedSequence = settings.PrefixSequenceCurrent;
 
         // 首次使用引导：仅在用户未关闭过时显示
         ViewModel.ShowOnboarding = !settings.HasSeenOnboarding;
@@ -178,6 +186,25 @@ public partial class App : Application
         if (_pinnedDirty || _groupsDirty) SchedulePersist();
     }
 
+    /// <summary>上次写盘的序号当前值（避免每个检查点都重写 settings.json）。</summary>
+    private int _lastPersistedSequence;
+
+    /// <summary>
+    /// 回写前缀序号当前值。
+    /// 递增发生在键盘钩子回调 / 点选粘贴路径里，那里绝不能写盘（会挤占 LowLevelHooksTimeout）；
+    /// 因此只在「窗口收起」与「退出」这两个安全检查点回写一次。
+    /// 不回写的话重启后序号会回落到起始值（与 settings.json 里「持久化防重启丢失」的承诺不符）。
+    /// </summary>
+    public void CheckpointPrefixSequence()
+    {
+        int current = AppState.Instance.PrefixSequenceCurrent;
+        if (current == _lastPersistedSequence) return;
+        // 只有写盘成功才前移标记：Save 内部吞异常，若先推进标记，
+        // 一次写盘失败会让序号永久不再回写。
+        if (!SettingsStorageService.Update(s => s.PrefixSequenceCurrent = current)) return;
+        _lastPersistedSequence = current;
+    }
+
     /// <summary>把写盘排到当前消息处理之后（Background 优先级），多次变化只排队一次。</summary>
     private void SchedulePersist()
     {
@@ -213,12 +240,12 @@ public partial class App : Application
         if (_pinnedDirty)
         {
             _pinnedDirty = false;
-            PinnedStorageService.Save(Queue.PinnedItems);
+            ClipboardStorageService.SavePinned(Queue.PinnedItems);
         }
         if (_groupsDirty)
         {
             _groupsDirty = false;
-            GroupStorageService.Save(Queue.Groups);
+            ClipboardStorageService.SaveGroups(Queue.Groups);
         }
     }
 
@@ -251,6 +278,7 @@ public partial class App : Application
     /// 构建置顶项轻量指纹：Count + 各项按类型计算的签名 + CreatedAt.Ticks。
     /// 文本项用 Text.Length，图片项用 ImageHash。
     /// 用于检测置顶集合是否真正变化，避免普通队列操作触发冗余磁盘写入。
+    /// 图片哈希走非强制访问器：指纹在每次队列变化时都要算，不能因此触发全图 SHA256。
     /// </summary>
     private static string BuildPinnedFingerprint(IEnumerable<ClipboardItem> items)
     {
@@ -264,7 +292,7 @@ public partial class App : Application
                     sb.Append("text:").Append(text.Text.Length).Append('|').Append(it.CreatedAt.Ticks).Append(';');
                     break;
                 case ImageClipboardItem img:
-                    sb.Append("image:").Append(img.ImageHash).Append('|').Append(it.CreatedAt.Ticks).Append(';');
+                    sb.Append("image:").Append(img.ComputedHashOrEmpty).Append('|').Append(it.CreatedAt.Ticks).Append(';');
                     break;
             }
             n++;
@@ -300,7 +328,7 @@ public partial class App : Application
                         sb.Append("text:").Append(text.Text.Length).Append('|').Append(it.CreatedAt.Ticks).Append(';');
                         break;
                     case ImageClipboardItem img:
-                        sb.Append("image:").Append(img.ImageHash).Append('|').Append(it.CreatedAt.Ticks).Append(';');
+                        sb.Append("image:").Append(img.ComputedHashOrEmpty).Append('|').Append(it.CreatedAt.Ticks).Append(';');
                         break;
                 }
                 in_++;
@@ -313,8 +341,7 @@ public partial class App : Application
 
     /// <summary>
     /// 统一清理孤儿图片：联合 PinnedItems + Groups 中的图片引用，删除 images 目录下未被引用的 *.png。
-    /// 必须联合收集：PinnedStorageService 和 GroupStorageService 共享 images 目录，
-    /// 若任一方单独清理会误删对方正在引用的图片文件。
+    /// 必须联合收集：置顶与分组共享 images 目录，若任一方单独清理会误删对方正在引用的图片文件。
     /// </summary>
     private void CleanupOrphanImagesUnified()
     {
@@ -335,7 +362,37 @@ public partial class App : Application
             }
         }
 
-        PinnedStorageService.CleanupOrphanImages(used);
+        ClipboardStorageService.CleanupOrphanImages(used);
+    }
+
+    /// <summary>
+    /// 后台预热已加载图片的内容哈希。
+    /// 哈希改为惰性计算后，从磁盘加载的图片不再在启动时算 SHA256；但键盘钩子路径
+    /// （ImageEncodeCache 的键）不能承担首次计算的成本，因此在启动后放到线程池里补算。
+    /// 惰性 getter 幂等且只写一次，即使 UI 线程同时读取也只是重复算一遍、结果相同。
+    /// </summary>
+    private void WarmLoadedImageHashes()
+    {
+        if (Queue == null) return;
+        var images = new List<ImageClipboardItem>();
+        foreach (var it in Queue.PinnedItems)
+            if (it is ImageClipboardItem img) images.Add(img);
+        foreach (var g in Queue.Groups)
+            foreach (var it in g.Items)
+                if (it is ImageClipboardItem img) images.Add(img);
+
+        if (images.Count == 0) return;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            foreach (var img in images)
+            {
+                try { _ = img.ImageHash; }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[Warm] 哈希预热失败: {ex.Message}");
+                }
+            }
+        });
     }
 
     /// <summary>主窗口 SourceInitialized 后调用：启动剪贴板监听、键盘钩子、托盘、全局快捷键。</summary>
@@ -350,12 +407,16 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         // 兜底保存置顶项与分组（虽然 Changed 事件已即时保存，但 OnExit 再保一次防漏）
+        // Queue 为 null 说明本次是「已有实例运行」的二次启动：OnStartup 早退，从未加载过
+        // 任何配置。此时绝不能回写——AppState 里的都是默认值，会覆盖运行中实例的磁盘数据。
         if (Queue != null)
         {
-            PinnedStorageService.Save(Queue.PinnedItems);
-            GroupStorageService.Save(Queue.Groups);
+            ClipboardStorageService.SavePinned(Queue.PinnedItems);
+            ClipboardStorageService.SaveGroups(Queue.Groups);
             Queue.Changed -= OnQueueChangedForPersistence;
             Queue.Changed -= OnQueueChangedForImagePrefetch;
+            // 序号当前值：最后一次回写机会（进程被强杀时仍会丢失，这是钩子内不能写盘的代价）
+            CheckpointPrefixSequence();
         }
         AppState.Instance.ModeChanged -= OnModeChangedForImagePrefetch;
         AppState.Instance.ActiveGroupChanged -= OnActiveGroupChangedForImagePrefetch;

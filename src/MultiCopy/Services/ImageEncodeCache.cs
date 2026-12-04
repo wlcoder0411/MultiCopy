@@ -186,7 +186,21 @@ internal sealed class ImageEncodeCache
         _order.Add(key);
     }
 
-    /// <summary>缓存键：优先用内容哈希（同图同字节），哈希缺失时退回条目 Id。</summary>
+    /// <summary>
+    /// 缓存键：优先用内容哈希（同图同字节，天然免疫「两条记录共用 Id」时粘错图），
+    /// 哈希尚未计算时退回条目 Id。
+    ///
+    /// 关键：这里**不能**用会触发计算的访问器。<see cref="TryGet"/> 与
+    /// <see cref="GetOrStart"/> 会在 <c>WH_KEYBOARD_LL</c> 回调里被调用
+    /// （见 KeyboardHookService.WriteImageForHook），而哈希是全图 Bgra32 + SHA256
+    /// （1080p 约 20ms、4096² 约 150ms）——在钩子里算会突破 LowLevelHooksTimeout，
+    /// 拖慢全系统输入并可能被系统静默摘钩。
+    /// 退回 Id 只影响「哈希还没被预热」的短暂窗口（启动时由 App 在后台线程预热），
+    /// 键变化最多导致一次重新编码，不影响正确性。
+    /// </summary>
     private static string KeyOf(ImageClipboardItem item)
-        => string.IsNullOrEmpty(item.ImageHash) ? item.Id : item.ImageHash;
+    {
+        string hash = item.ComputedHashOrEmpty;
+        return string.IsNullOrEmpty(hash) ? item.Id : hash;
+    }
 }

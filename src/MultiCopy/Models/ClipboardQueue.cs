@@ -8,8 +8,8 @@ namespace MultiCopy.Models;
 /// - Groups：用户创建的分组列表，每个分组含自己的 Items。
 /// - PinnedItems：置顶集合（不归属任何分组，不参与自动出队）。
 /// 出队（Peek/Dequeue）范围由 activeGroupId 参数决定：
-/// 选中分组时仅该分组内 FIFO；未选中（null）时退化为全局 FIFO（跨所有分组取 CreatedAt 最早）。
-/// 全部访问在 UI 线程，故直接使用 ObservableCollection 兼做逻辑与绑定。
+/// 选中分组时仅该分组内 FIFO；未选中（null）时按界面展示顺序（未分组 → 各分组）取第一条，
+/// 与列表左侧编号严格一致。全部访问在 UI 线程，故直接使用 ObservableCollection 兼做逻辑与绑定。
 /// </summary>
 public sealed class ClipboardQueue
 {
@@ -74,8 +74,19 @@ public sealed class ClipboardQueue
     /// 查看下一条待粘贴项（不移除）。
     /// 范围由 activeGroupId 决定：
     /// - 非空且分组存在：仅在该分组内取队首（分组内 FIFO，按 Items 顺序）。
-    /// - null 或分组不存在：退化为全局 FIFO（跨未分组+所有分组取 CreatedAt 最早）。
+    /// - null 或分组不存在：按**界面展示顺序**取第一条（未分组 → 各分组，组内按入队顺序）。
     /// 设计意图：选中分组=粘贴范围隔离；未选中=保住"连续复制→连续粘贴"核心场景。
+    ///
+    /// 全局范围刻意与 <see cref="EnumerateIndexedItems"/>（列表左侧编号的分配顺序）保持一致：
+    /// 编号顺序 = 出队顺序，用户不会再看到「编号是 2 的先被粘走」。
+    /// 旧实现按跨集合 CreatedAt 最早出队，与展示顺序在多分组时会分叉，编号失去意义。
+    /// 连续复制的内容总是落在同一个集合里（要么全在未分组，要么全在活动分组），
+    /// 因此组内 FIFO 仍然完整保住"连续复制→连续粘贴"场景。
+    ///
+    /// 精确语义（不要过度承诺）：编号覆盖**全部**条目，而自动出队只消费其中的可出队项——
+    /// 置顶项与置顶分组内的项不参与。因此「下一次 Ctrl+V 粘的是编号最小的可出队项」，
+    /// 而不是「编号 1」。另外：选中某分组时只在组内出队，编号仍是全局的；
+    /// 搜索过滤不改变编号，被过滤掉的项照样可能被粘走。
     /// </summary>
     public ClipboardItem? Peek(string? activeGroupId = null)
     {
@@ -87,19 +98,14 @@ public sealed class ClipboardQueue
             return g.Items.Count > 0 ? g.Items[0] : null;
         }
 
-        // 未选中分组：全局 FIFO，跨所有集合取 CreatedAt 最早项。
-        // 跳过置顶分组（置顶分组内的项不参与自动出队）。
-        ClipboardItem? best = null;
-        if (UngroupedItems.Count > 0) best = UngroupedItems[0];
+        // 未选中分组：按展示顺序（未分组 → 各分组）取第一条；跳过置顶分组。
+        if (UngroupedItems.Count > 0) return UngroupedItems[0];
         foreach (var grp in Groups)
         {
             if (grp.IsPinned) continue;
-            if (grp.Items.Count == 0) continue;
-            var head = grp.Items[0];
-            if (best == null || head.CreatedAt < best.CreatedAt)
-                best = head;
+            if (grp.Items.Count > 0) return grp.Items[0];
         }
-        return best;
+        return null;
     }
 
     /// <summary>出队下一条（Ctrl+V 自动粘贴消费）。范围语义同 <see cref="Peek"/>。</summary>

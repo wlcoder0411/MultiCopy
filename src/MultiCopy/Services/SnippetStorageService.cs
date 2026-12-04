@@ -24,42 +24,26 @@ public static class SnippetStorageService
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
-    /// <summary>加载片段库。文件不存在或损坏返回空列表（不抛异常）。</summary>
+    /// <summary>加载片段库。文件不存在或损坏返回空列表（损坏文件由 JsonFileStore 隔离保留）。</summary>
     public static List<Snippet> Load()
     {
+        if (!JsonFileStore.TryLoad(FilePath, JsonOptions, out List<Snippet>? list, out _) || list == null)
+            return new List<Snippet>();
+
         try
         {
-            if (!File.Exists(FilePath)) return new List<Snippet>();
-            string json = File.ReadAllText(FilePath);
-            var list = JsonSerializer.Deserialize<List<Snippet>>(json, JsonOptions);
-            if (list == null) return new List<Snippet>();
             // 兜底归一化：字段缺失/非法的条目剔除，其余保留
             list.RemoveAll(s => s == null || string.IsNullOrEmpty(s.Content));
             return list;
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[SnippetStorage] 加载失败，将清空重建: {ex.Message}");
-            try { if (File.Exists(FilePath)) File.Delete(FilePath); } catch { /* 忽略删除失败 */ }
+            System.Diagnostics.Debug.WriteLine($"[SnippetStorage] 归一化失败，返回空列表: {ex.Message}");
             return new List<Snippet>();
         }
     }
 
     /// <summary>保存片段库到磁盘（原子写入）。失败不阻塞主流程（内存态仍生效）。</summary>
     public static void Save(IReadOnlyList<Snippet> snippets)
-    {
-        try
-        {
-            Directory.CreateDirectory(AppDataDir);
-            string json = JsonSerializer.Serialize(snippets, JsonOptions);
-            string tempPath = FilePath + ".tmp";
-            File.WriteAllText(tempPath, json);
-            if (File.Exists(FilePath)) File.Replace(tempPath, FilePath, null);
-            else File.Move(tempPath, FilePath);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[SnippetStorage] 保存失败: {ex.Message}");
-        }
-    }
+        => JsonFileStore.Save(FilePath, snippets, JsonOptions);
 }
