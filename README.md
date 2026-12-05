@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-11.0-512BD4.svg)](https://dotnet.microsoft.com/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6.svg)](#)
-[![Version](https://img.shields.io/badge/version-8.4-brightgreen.svg)](../../releases)
+[![Version](https://img.shields.io/badge/version-8.5-brightgreen.svg)](../../releases)
 
 ![MultiCopy 主界面（暗色主题）](docs/screenshots/origin.png)
 
@@ -92,7 +92,7 @@ MultiCopy 解决一个常见痛点：整理资料、填写表单、收集素材�
 
 ### 方式一：安装包（推荐普通用户）
 
-前往 [Releases](../../releases) 下载 `MultiCopySetup-8.4.exe`，双击安装即可。安装包支持中文界面、桌面快捷方式、开机自启选项。
+前往 [Releases](../../releases) 下载 `MultiCopySetup-8.5.exe`，双击安装即可。安装包支持中文界面、桌面快捷方式、开机自启选项。
 
 ### 方式二：绿色免安装
 
@@ -257,6 +257,14 @@ publish.ps1                    一键发布脚本（本地使用）
 - **拖拽导出**：OLE `DataObject` 提供 `UnicodeText / Text / HTML`；图片额外写入临时 PNG 并附带 `FileDrop`
 
 ## 更新日志
+
+### v8.5
+
+- **修复：某些索引损坏会让程序启动即崩，且每次启动都崩**——置顶 / 分组索引里有条目丢失或损坏了 `type` 类型标记时（截断恰好断在标记之前、磁盘错误破坏了字段名等），存储层只把「JSON 语法错误」当作损坏，这类情况没有被接住：程序启动即崩，文件也没被隔离，下次启动照样崩
+  - 现在只要读到了内容但解释不了，就一律按损坏处理：原文件隔离保留，程序以空的置顶 / 分组正常启动
+- **修复：被隔离索引引用的图片在下一次启动被清理**——此前只在发现损坏的那一次启动跳过孤儿图片清理
+  - 现在只要数据目录里还留有被隔离的置顶 / 分组索引（`*.corrupt-*`），就不清理未引用的图片；处理掉这些隔离文件后自动恢复清理
+  - 设置、片段库的隔离文件与图片无关，不影响清理
 
 ### v8.4
 
