@@ -68,7 +68,10 @@ public partial class App : Application
         // 统一清理孤儿图片：联合 PinnedItems + Groups 中的图片引用，避免互相误删。
         // 若本次启动发生过损坏隔离，被隔离的文件里引用的图片已不在内存中，
         // 此时清理会把「留待人工抢救」的那份数据的图片一并删掉——因此跳过本次清理。
-        if (!JsonFileStore.AnyQuarantined)
+        // 只看「本次启动」还不够：隔离是持久的，下一次启动时内存里的置顶 / 分组依然为空，
+        // 那一次的清理同样会删掉这些图片。所以只要数据目录里还留有被隔离的索引就一直不清理，
+        // 直到用户处理掉那些隔离文件（见 ClipboardStorageService.HasQuarantinedIndex）。
+        if (!JsonFileStore.AnyQuarantined && !ClipboardStorageService.HasQuarantinedIndex())
             CleanupOrphanImagesUnified();
         // 预热已加载图片的内容哈希：哈希是全图 SHA256，绝不能在键盘钩子回调里首次触发
         // （ImageEncodeCache 的键会读它）。放后台线程算，UI 线程与钩子都不受影响。

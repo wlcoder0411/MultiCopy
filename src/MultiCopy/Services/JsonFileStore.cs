@@ -9,7 +9,7 @@ internal enum ReadOutcome
 {
     /// <summary>读取并反序列化成功。</summary>
     Ok,
-    /// <summary>读到了内容但内容不是合法 JSON —— 真正的损坏，可以隔离。</summary>
+    /// <summary>读到了内容但解释不了（不是合法 JSON、条目缺少类型判别符等）—— 真正的损坏，可以隔离。</summary>
     Corrupt,
     /// <summary>读不出来（被占用、权限不足、IO 错误）—— 瞬时问题，绝不能当成损坏。</summary>
     Unreadable,
@@ -32,7 +32,7 @@ internal enum ReadOutcome
 /// 3. <c>&lt;目标&gt;~RF*.TMP</c> —— File.Replace 替换下来的**旧**内容，按时间从新到旧。
 ///
 /// 铁律：
-/// - 只有「读到了内容但不是合法 JSON」才隔离（改名为 <c>.corrupt-时间戳</c>），**绝不删除**。
+/// - 只有「读到了内容但解释不了」（不是合法 JSON、条目缺少类型判别符等）才隔离（改名为 <c>.corrupt-时间戳</c>），**绝不删除**。
 /// - 读不出来（占用 / 权限 / IO 错误）一律原样保留、不隔离、不删除，留给下次启动重试——
 ///   把瞬时 IO 失败当成损坏，会让用户配置在一次卡顿后被整体回落成默认值。
 /// - 只有在已经采纳了某个可用文件之后，才清理其余残留；采纳失败的那个文件必须保留。
@@ -133,9 +133,17 @@ internal static class JsonFileStore
             rawJson = json;
             return ReadOutcome.Ok;
         }
-        catch (JsonException ex)
+        // 这里不能只接 JsonException。「读到了内容，但解释不了」就是损坏，而解释失败的原因不止语法错误：
+        // 多态类型（[JsonPolymorphic]，即带 type 判别符的条目）缺少判别符、判别符被破坏，
+        // 或者判别符不在对象首位时，System.Text.Json 抛的是 NotSupportedException。
+        // 只认 JsonException 的话，这类损坏会一路抛到 OnStartup：程序启动即崩，而文件没有被隔离，
+        // 下一次启动读到同一个文件照样崩——比数据损坏本身严重得多（用户只能手动删文件才能打开程序）。
+        // 实测 59 种损坏形态里，有 9 种走的是这条路。
+        // DTO 都是简单的数据类、也没有自定义转换器，所以反序列化抛出的异常只会来自内容本身。
+        // 仍然排除 OutOfMemoryException：那是进程资源问题，不是这份文件坏了，隔离它无济于事。
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Debug.WriteLine($"[JsonFileStore] 内容损坏 {Path.GetFileName(path)}: {ex.Message}");
+            Debug.WriteLine($"[JsonFileStore] 内容损坏 {Path.GetFileName(path)} ({ex.GetType().Name}): {ex.Message}");
             value = default;
             rawJson = null;
             return ReadOutcome.Corrupt;

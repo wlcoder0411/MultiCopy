@@ -284,6 +284,31 @@ public static class ClipboardStorageService
     }
 
     /// <summary>
+    /// 数据目录里是否还留有被隔离的置顶 / 分组索引
+    /// （<c>pinned.json*.corrupt-*</c>、<c>groups.json*.corrupt-*</c>，含它们被中断的保存副本）。
+    ///
+    /// 为什么不能只看 <see cref="JsonFileStore.AnyQuarantined"/>：那是进程内的状态，只覆盖「本次启动
+    /// 刚隔离的」这一次。隔离本身是持久的（文件改名留在目录里），而下一次启动时内存里的置顶 / 分组
+    /// 依然是空的，那一次的孤儿图片清理照样会删掉被隔离索引所引用的图片。
+    /// 这里只认索引类文件：设置、片段库的隔离文件与图片无关，不该阻止清理。
+    /// 目录读不了时按「有」处理——拿不准的时候宁可多留孤儿图片，也不能冒险删用户数据。
+    /// </summary>
+    internal static bool HasQuarantinedIndex()
+    {
+        try
+        {
+            if (!Directory.Exists(AppDataDir)) return false;
+            return Directory.EnumerateFiles(AppDataDir, Path.GetFileName(PinnedFilePath) + "*.corrupt-*").Any()
+                || Directory.EnumerateFiles(AppDataDir, Path.GetFileName(GroupsFilePath) + "*.corrupt-*").Any();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Storage] 检查隔离索引失败，按存在处理: {ex.Message}");
+            return true;
+        }
+    }
+
+    /// <summary>
     /// 清理孤儿图片文件：删除 images 目录下不在 usedImageFiles 中的 *.png。
     /// 供 App.OnStartup 统一调用（联合置顶 + 分组的图片引用，避免互相误删）。
     /// </summary>
