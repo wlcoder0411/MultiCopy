@@ -96,9 +96,9 @@ MultiCopy 解决一个常见痛点：整理资料、填写表单、收集素材�
 
 ### 方式二：绿色免安装
 
-前往 [Releases](../../releases) 下载绿色版压缩包，解压后双击 `MultiCopy.exe` 直接运行。单文件自包含，无需安装 .NET 运行时。
+前往 [Releases](../../releases) 下载绿色版压缩包，解压后双击 `MultiCopy.exe` 直接运行。自包含，无需安装 .NET 运行时；压缩包里另有 3 个运行时 DLL，需与 `MultiCopy.exe` 留在同一目录。
 
-> 单文件 exe 已内嵌 .NET 11 WPF 运行时，首次启动会解压到临时目录，慢 1–3 秒属正常。
+> 运行时已随程序打包，首次启动会把原生库解压到临时目录，慢 1–3 秒属正常。
 
 ## 快速上手
 
@@ -202,13 +202,13 @@ dotnet build src\MultiCopy\MultiCopy.csproj
 dotnet run --project src\MultiCopy\MultiCopy.csproj
 ```
 
-### 发布单文件
+### 发布
 
 ```powershell
 dotnet publish src\MultiCopy\MultiCopy.csproj -p:PublishProfile=win-x64-selfcontained
 ```
 
-产物为 `publish\win-x64\MultiCopy.exe`（单文件自包含）。首次自包含发布需要联网拉取 .NET 11 运行时包，成功一次后会进入本地 NuGet 缓存，之后可离线发布。
+产物在 `publish\win-x64\`：`MultiCopy.exe` 与 3 个必须同目录分发的运行时 DLL（自包含；为什么不是单个 exe 见发布配置里的说明）。首次自包含发布需要联网拉取 .NET 11 运行时包，成功一次后会进入本地 NuGet 缓存，之后可离线发布。
 
 也可运行项目根目录的 `publish.ps1` 一键生成绿色版 zip 与 Inno Setup 安装包。
 
@@ -270,6 +270,8 @@ publish.ps1                    一键发布脚本（本地使用）
   - 已知变化：分组拖拽重排、置顶/取消置顶分组会改变 `Ctrl+V` 的出队先后（始终与界面编号一致）
 - **性能**：图片内容哈希与缩略图改为惰性计算——从磁盘加载置顶/分组图片不再逐张算全图 SHA256，启动更快；搜索按键与切换标签只重建列表行，不再重算编号与相对时间
 - 内部整理：置顶与分组两套存储实现合并为一份；主窗口 / 片段库 / 速取窗 / 预览窗的「不抢焦点」激活逻辑收敛为一份；升级到 .NET 11 / C# 15
+- **发布形态调整**：绿色版不再是一个单独的 exe，而是 `MultiCopy.exe` 加 3 个运行时 DLL（合计不到 1MB），需保持同一目录；安装包不受影响
+  - 原因是 .NET 11 的一个上游回归（[dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842)）：WPF 的两个混合模式程序集打进单文件后程序启动即崩，正式版 11.0.0 仍未修复
 
 ### v8.3
 
