@@ -440,7 +440,12 @@ build-setup.bat
 publish.ps1
 
 # 安装包脚本与本地文档（不提交）
-installer/
+# installer/ 下的本地文档仍不入库，但安装包脚本 MultiCopy.iss 必须入库：
+# 它承载开机自启等安装行为，缺了它别人克隆后重新打包会退回旧行为。
+# 不能只写 `!installer/MultiCopy.iss`——父目录被整体排除时 git 不会下探，
+# 否定规则不会生效；必须先把目录改成通配再逐文件放行。
+installer/*
+!installer/MultiCopy.iss
 快速使用指南.html
 打包发布说明.md
 
