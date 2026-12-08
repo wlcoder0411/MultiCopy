@@ -8,6 +8,13 @@ internal static class Constants
     // 低级键盘钩子
     public const int WH_KEYBOARD_LL = 13;
 
+    /// <summary>
+    /// KBDLLHOOKSTRUCT.Flags：该按键由程序注入（SendInput / keybd_event），而非用户实按物理键盘。
+    /// 划词助手（豆包 / 夸克 / 千问等）借剪贴板取选中文本时注入的 Ctrl+C 会带此位，
+    /// 凭它把「别人替用户按的复制」与「用户自己按的复制」区分开。
+    /// </summary>
+    public const int LLKHF_INJECTED = 0x00000010;
+
     // 窗口消息
     public const int WM_KEYDOWN = 0x0100;
     public const int WM_KEYUP = 0x0101;

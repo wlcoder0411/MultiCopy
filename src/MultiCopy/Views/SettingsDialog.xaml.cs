@@ -63,6 +63,9 @@ public partial class SettingsDialog : Window
         _originalCapacity = state.MaxQueueItems;
         QueueCapacityTextBox.Text = _originalCapacity.ToString();
 
+        // 初始化「过滤程序注入的复制」开关
+        IgnoreInjectedCopyCheckBox.IsChecked = state.IgnoreInjectedCopy;
+
         // 序号自增依赖前缀：按初始状态同步序号编辑区可用性
         UpdateSequenceEditorEnabled();
 
@@ -400,6 +403,7 @@ public partial class SettingsDialog : Window
         bool prefixEnabled = EnablePrefixCheckBox.IsChecked == true;
         bool suffixEnabled = EnableSuffixCheckBox.IsChecked == true;
         bool sequenceEnabled = EnableSequenceCheckBox.IsChecked == true;
+        bool ignoreInjectedCopy = IgnoreInjectedCopyCheckBox.IsChecked == true;
         // 起始序号校验：解析失败或 <1 时回退到 1
         int sequenceStart = int.TryParse(SequenceStartTextBox.Text, out int parsed) && parsed >= 1 ? parsed : 1;
         var seqFormat = (PrefixSequenceFormat)SequenceFormatCombo.SelectedIndex;
@@ -465,6 +469,11 @@ public partial class SettingsDialog : Window
             currentSettings.MaxQueueItems = queueCapacity;
             settingsChanged = true;
         }
+        if (currentSettings.IgnoreInjectedCopy != ignoreInjectedCopy)
+        {
+            currentSettings.IgnoreInjectedCopy = ignoreInjectedCopy;
+            settingsChanged = true;
+        }
         // 当前序号值可能已因粘贴递增，始终写回最新值
         if (currentSettings.PrefixSequenceCurrent != MultiCopy.State.AppState.Instance.PrefixSequenceCurrent)
         {
@@ -486,6 +495,7 @@ public partial class SettingsDialog : Window
         state.PrefixSequenceFormat = seqFormat;
         state.PrefixSequencePosition = seqPosition;
         state.MaxQueueItems = queueCapacity; // Setter 内夹取范围，变化时经事件刷新主界面 n/N
+        state.IgnoreInjectedCopy = ignoreInjectedCopy;
         // 起始序号变更时同步重置当前序号
         if (state.PrefixSequenceCurrent < sequenceStart)
             state.PrefixSequenceCurrent = sequenceStart;

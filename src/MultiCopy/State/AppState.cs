@@ -298,6 +298,56 @@ public sealed class AppState
     public long LastCopyHotkeyTicks;
 
     /// <summary>
+    /// 最近一次「程序注入」的复制键（Ctrl+C / Ctrl+Insert）的 TickCount64，0=从未。
+    ///
+    /// 划词助手（豆包 / 夸克 / 千问等）读不到选区时会降级走剪贴板：备份原剪贴板 → 注入一次
+    /// Ctrl+C → 读取 → 还原。用户在 Word 里只是「选中」文字，这两步写入就会把选中的内容
+    /// 送进队列——用户从未复制过任何东西。
+    ///
+    /// 判定依据是按键来源而非内容：注入的 Ctrl+C 带 <c>LLKHF_INJECTED</c>，物理按键不带。
+    /// 写读双方同在 UI 线程（钩子回调与剪贴板消息同线程调度），无需 volatile/锁。
+    /// </summary>
+    public long LastInjectedCopyKeyTicks;
+
+    /// <summary>
+    /// 注入式复制键之后的采集抑制窗口（毫秒）。
+    /// 需覆盖划词助手的完整「注入复制 → 读取 → 还原」时序（实测百毫秒量级），
+    /// 取 1200ms 留足余量；真实按键会立即解除窗口，不会吞掉紧随其后的正常复制。
+    /// </summary>
+    public const int InjectedCopySuppressWindowMs = 1200;
+
+    /// <summary>
+    /// 是否过滤程序注入的复制键（默认开启）。
+    /// 关闭场景：远程桌面（RDP / TeamViewer 等）的输入本身即被系统标记为注入，
+    /// 开启后这些环境下用户实按的 Ctrl+C 会被误判为划词助手而漏采集。
+    /// </summary>
+    public bool IgnoreInjectedCopy { get; set; } = true;
+
+    /// <summary>
+    /// 记录一次复制键按下。injected=true 表示该按键由程序注入而非用户实按。
+    /// 注入键不构成「用户有意复制」的证据（v8.3 的重复入队放行不再对它生效），
+    /// 并开启一段采集抑制窗口。
+    /// </summary>
+    public void RecordCopyKey(bool injected)
+    {
+        long now = Environment.TickCount64;
+        if (injected)
+        {
+            LastInjectedCopyKeyTicks = now;
+            return;
+        }
+        LastCopyHotkeyTicks = now;
+        // 真实按键立即解除抑制：用户紧接着的正常复制不该被上一段划词残留的窗口吞掉
+        LastInjectedCopyKeyTicks = 0;
+    }
+
+    /// <summary>当前是否处于「程序注入的复制」抑制窗口内（该窗口内的剪贴板变化不应采集）。</summary>
+    public bool IsInInjectedCopyWindow(long now)
+        => IgnoreInjectedCopy
+           && LastInjectedCopyKeyTicks != 0
+           && now - LastInjectedCopyKeyTicks < InjectedCopySuppressWindowMs;
+
+    /// <summary>
     /// 防钩子重入：PasteExecutor 用 SendInput 模拟 Ctrl+V 时置位，钩子检测到则放行不拦截。
     /// </summary>
     public volatile bool IsSimulatingPaste;

@@ -136,6 +136,15 @@ public sealed class ClipboardListenerService
     /// </summary>
     private CaptureOutcome CaptureText(string text, string sourceApp, bool isAdoption)
     {
+        // 划词助手（豆包 / 夸克 / 千问等）读不到选区时降级走剪贴板：注入 Ctrl+C → 读取 → 还原。
+        // 这两次写入都不是用户的复制动作——用户只是「选中」了文字。抑制窗口内一律不采集。
+        // 收编是显式动作不受此抑制：用户明确要求收编当前剪贴板时照办。
+        if (!isAdoption && _state.IsInInjectedCopyWindow(Environment.TickCount64))
+        {
+            System.Diagnostics.Debug.WriteLine($"[Capture] 注入式复制窗口内，抑制文本采集（{text.Length} 字符）");
+            return new CaptureOutcome(CaptureStatus.Suppressed);
+        }
+
         // 与回音记录共用同一截断标准
         if (text.Length > AppState.MaxItemLength)
             text = text.Substring(0, AppState.MaxItemLength);
@@ -191,6 +200,13 @@ public sealed class ClipboardListenerService
     /// </summary>
     private CaptureOutcome CaptureImage(BitmapSource image, int width, int height, string sourceApp, bool isAdoption)
     {
+        // 同 CaptureText：注入式复制窗口内的剪贴板变化不是用户的复制动作
+        if (!isAdoption && _state.IsInInjectedCopyWindow(Environment.TickCount64))
+        {
+            System.Diagnostics.Debug.WriteLine($"[Capture] 注入式复制窗口内，抑制图片采集（{width}x{height}）");
+            return new CaptureOutcome(CaptureStatus.Suppressed);
+        }
+
         // 超大图片拒绝（防拖慢队列与 UI）
         if (width > MaxImageDimension || height > MaxImageDimension)
             return new CaptureOutcome(CaptureStatus.TooLarge);

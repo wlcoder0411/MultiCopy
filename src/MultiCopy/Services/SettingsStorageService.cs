@@ -147,6 +147,12 @@ public static class SettingsStorageService
         public PrefixSequencePosition PrefixSequencePosition { get; set; } = PrefixSequencePosition.AfterPrefix;
         /// <summary>普通队列容量上限（默认 30，允许范围 5–200）。</summary>
         public int MaxQueueItems { get; set; } = AppState.DefaultMaxQueueItems;
+        /// <summary>
+        /// 是否过滤程序注入的复制键（默认开启）。
+        /// 关闭后，划词助手（豆包 / 夸克 / 千问等）借剪贴板取选中文本造成的内容会重新进入队列。
+        /// 远程桌面（RDP / TeamViewer）的输入本身被系统标记为注入，那类环境可关闭此项。
+        /// </summary>
+        public bool IgnoreInjectedCopy { get; set; } = true;
         /// <summary>界面主题（默认暗色）。</summary>
         public AppTheme Theme { get; set; } = AppTheme.Dark;
         /// <summary>窗口左边界（null=使用默认位置）。</summary>

@@ -106,6 +106,7 @@ public partial class App : Application
         AppState.Instance.PrefixSequenceFormat = settings.PrefixSequenceFormat;
         AppState.Instance.PrefixSequencePosition = settings.PrefixSequencePosition;
         AppState.Instance.MaxQueueItems = settings.MaxQueueItems;
+        AppState.Instance.IgnoreInjectedCopy = settings.IgnoreInjectedCopy;
         // 序号当前值：与磁盘对齐，后续只在检查点回写变化部分
         _lastPersistedSequence = settings.PrefixSequenceCurrent;
 

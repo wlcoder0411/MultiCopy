@@ -9,7 +9,7 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>MultiCopy</RootNamespace>
     <AssemblyName>MultiCopy</AssemblyName>
-    <Version>8.5</Version>
+    <Version>8.6</Version>
     <Company>MultiCopy</Company>
     <Product>MultiCopy</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>

@@ -39,6 +39,8 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
         <!-- 启用开关 -->
@@ -232,8 +234,23 @@
                        VerticalAlignment="Center" />
         </Grid>
 
+        <!-- 分隔线（队列容量区 / 采集过滤区） -->
+        <Border Grid.Row="19" BorderBrush="{DynamicResource ForegroundDimBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,12" Opacity="0.3" />
+
+        <!-- 注入式复制过滤 -->
+        <CheckBox Grid.Row="20" x:Name="IgnoreInjectedCopyCheckBox"
+                  Content="过滤程序注入的复制（划词助手等）"
+                  FontSize="{StaticResource FontSizeBody}"
+                  Foreground="{DynamicResource ForegroundBrush}"
+                  Margin="0,0,0,4" />
+        <TextBlock Grid.Row="21" Margin="0,0,0,4"
+                   FontSize="{StaticResource FontSizeCaption}"
+                   Foreground="{DynamicResource ForegroundDimBrush}"
+                   Text="AI 客户端（豆包 / 夸克 / 千问）会用「选中文字」悄悄复制一次来取词，开启后这类内容不再入队。在远程桌面中使用时请关闭。"
+                   TextWrapping="Wrap" />
+
         <!-- 粘贴效果预览 -->
-        <StackPanel Grid.Row="19" Margin="0,2,0,0">
+        <StackPanel Grid.Row="22" Margin="0,2,0,0">
             <TextBlock FontSize="{StaticResource FontSizeCaption}"
                        Foreground="{DynamicResource ForegroundDimBrush}"
                        Text="粘贴效果预览：" />

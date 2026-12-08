@@ -55,7 +55,8 @@ public sealed class KeyboardHookService : IDisposable
         if (nCode >= 0
             && (wParam == (IntPtr)Constants.WM_KEYDOWN || wParam == (IntPtr)Constants.WM_SYSKEYDOWN))
         {
-            int vk = Marshal.ReadInt32(lParam);
+            var kb = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+            int vk = kb.VkCode;
             bool ctrl = (Win32.GetKeyState(Constants.VK_CONTROL) & 0x8000) != 0;
             bool shift = (Win32.GetKeyState(Constants.VK_SHIFT) & 0x8000) != 0;
 
@@ -63,8 +64,14 @@ public sealed class KeyboardHookService : IDisposable
             // "应用伪影重播"（Word 回车后重广播等，无键盘信号）——见 CaptureText。
             // 终端里 Ctrl+C 是中断不是复制：记录了也无妨，时间戳只在
             // "同内容剪贴板更新紧随其后"时才被消费。
+            // LLKHF_INJECTED 把「用户实按」与「划词助手注入」分开：注入键不算复制意图，
+            // 反而要开启一段采集抑制窗口（见 AppState.RecordCopyKey）。
             if (ctrl && (vk == Constants.VK_C || vk == Constants.VK_INSERT))
-                _state.LastCopyHotkeyTicks = Environment.TickCount64;
+            {
+                bool injected = (kb.Flags & Constants.LLKHF_INJECTED) != 0;
+                _state.RecordCopyKey(injected);
+                System.Diagnostics.Debug.WriteLine($"[Hook] 复制键 vk=0x{vk:X2} injected={injected}");
+            }
 
             // 自己用 SendInput 模拟的 Ctrl+V，放行不拦截（防重入）
             if (_state.IsSimulatingPaste)
