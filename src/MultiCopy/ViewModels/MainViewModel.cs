@@ -159,7 +159,7 @@ public sealed partial class MainViewModel : ObservableObject
         _queue.Changed += OnQueueChanged;
         RefreshPasteBadge();
 
-        // 相对时间每 30 秒刷新一次，保证「刚刚 / N 分钟前」近似实时
+        // 相对时间每 30 秒刷新一次：刚复制不显示时间，满 1 分钟后显示「N 分钟前」等近似实时时间
         _relativeTimeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         _relativeTimeTimer.Tick += (_, _) => UpdateRelativeTimes();
         _relativeTimeTimer.Start();
@@ -177,7 +177,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>粘贴前后缀/序号设置变化时刷新附加内容徽标。</summary>
     private void OnPasteSettingsChanged(object? sender, EventArgs e) => RefreshPasteBadge();
 
-    /// <summary>刷新粘贴附加内容徽标：前缀/序号/后缀任一启用时在容量旁显示，点击直达设置。</summary>
+    /// <summary>刷新粘贴附加内容徽标：前缀/序号/后缀任一启用时在搜索框右侧显示，点击直达设置。</summary>
     private void RefreshPasteBadge()
     {
         var parts = new List<string>(3);
@@ -275,8 +275,7 @@ public sealed partial class MainViewModel : ObservableObject
                 var pinned = FilterItems(PinnedItems, keyword);
                 if (pinned.Count > 0)
                 {
-                    Rows.Add(new ClipboardHeaderRow(ClipboardSectionKind.Pinned, null,
-                        "置顶（双击粘贴 · 不会被 Ctrl+V 消耗）"));
+                    Rows.Add(new ClipboardHeaderRow(ClipboardSectionKind.Pinned, null, "置顶"));
                     foreach (var item in pinned)
                         Rows.Add(new ClipboardItemRow(item, ClipboardSectionKind.Pinned, null));
                 }
@@ -494,13 +493,14 @@ public sealed partial class MainViewModel : ObservableObject
             item.RelativeTime = FormatRelativeTime(item.CreatedAt, now);
     }
 
-    /// <summary>把复制时间格式化为「刚刚 / N 分钟前 / N 小时前 / 昨天 / 日期」。</summary>
+    /// <summary>把复制时间格式化为「空串（1 分钟内）/ N 分钟前 / N 小时前 / 昨天 / 日期」。</summary>
     private static string FormatRelativeTime(DateTime createdAt, DateTime now)
     {
         TimeSpan span = now - createdAt;
         if (span < TimeSpan.Zero) span = TimeSpan.Zero;
 
-        if (span.TotalSeconds < 60) return "刚刚";
+        // 刚复制的内容不显示时间（空串）：避免列表里整列重复“刚刚”形成噪点
+        if (span.TotalSeconds < 60) return string.Empty;
         if (span.TotalMinutes < 60) return $"{(int)span.TotalMinutes} 分钟前";
         if (span.TotalHours < 24) return $"{(int)span.TotalHours} 小时前";
         if (createdAt.Date == now.Date.AddDays(-1)) return "昨天";
@@ -616,7 +616,7 @@ public sealed partial class MainViewModel : ObservableObject
         // 普通队列清空会连带清空撤销栈（防旧项倒灌），误触不可恢复，需二次确认
         if (_queue.NormalCount == 0) return;
         if (!Views.ConfirmDialog.Show(System.Windows.Application.Current.MainWindow, "清空普通队列",
-                $"确定要清空普通队列的全部 {_queue.NormalCount} 条内容吗？此操作不可撤销。", "清空"))
+                $"确定要清空普通队列的全部 {_queue.NormalCount} 条内容吗？此操作不可撤销。", "清空", danger: true))
             return;
         _queue.ClearNormal();
     }
@@ -650,9 +650,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (lines.Count <= 1) return;
         if (lines.Count > 100)
         {
-            MessageBox.Show(Application.Current?.MainWindow,
-                "单条内容最多拆分为 100 行，请先手动精简。",
-                "按行拆分", MessageBoxButton.OK, MessageBoxImage.Information);
+            Views.ConfirmDialog.ShowInfo(Application.Current?.MainWindow, "按行拆分",
+                "单条内容最多拆分为 100 行，请先手动精简。");
             return;
         }
 
@@ -701,7 +700,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (g == null) return;
         var owner = Application.Current?.MainWindow;
         var msg = $"删除分组 \"{g.Name}\"？\n组内 {g.Items.Count} 项将移至未分组，不会被删除。";
-        if (MessageBox.Show(owner, msg, "确认删除分组", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+        if (!Views.ConfirmDialog.Show(owner, "确认删除分组", msg, "删除", danger: true))
             return;
         bool wasActive = g.Id == _state.ActiveGroupId;
         _queue.RemoveGroup(g, moveItemsToUngrouped: true);
@@ -715,7 +714,11 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ClearGroup(ClipboardGroup? g)
     {
-        if (g == null) return;
+        if (g == null || g.Items.Count == 0) return;
+        var owner = Application.Current?.MainWindow;
+        var msg = $"确定要清空分组「{g.Name}」中的全部 {g.Items.Count} 项吗？此操作不可撤销。";
+        if (!Views.ConfirmDialog.Show(owner, "清空组内项", msg, "清空", danger: true))
+            return;
         _queue.ClearGroup(g);
     }
 

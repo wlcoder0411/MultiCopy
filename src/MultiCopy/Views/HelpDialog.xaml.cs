@@ -11,6 +11,10 @@ public partial class HelpDialog : Window
     public HelpDialog()
     {
         InitializeComponent();
+        // 高 DPI / 小屏适配：初始尺寸不超过工作区
+        var workArea = SystemParameters.WorkArea;
+        Width = Math.Min(Width, Math.Max(400, workArea.Width - 24));
+        Height = Math.Min(Height, Math.Max(360, workArea.Height - 24));
     }
 
     /// <summary>打开说明窗口（父窗口不可见时居中显示）。</summary>

@@ -10,6 +10,9 @@
         Background="{DynamicResource BackgroundBrush}"
         Foreground="{DynamicResource ForegroundBrush}"
         PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Bool2Vis" />
+    </Window.Resources>
     <Grid Margin="12,10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -26,12 +29,14 @@
             <Border Style="{StaticResource SearchBorder}">
                 <TextBox x:Name="SnippetSearchBox"
                          Style="{StaticResource SearchTextBoxStyle}"
+                         AutomationProperties.Name="搜索片段"
                          Tag="搜索片段（名称或内容）…"
                          TextChanged="SnippetSearchBox_TextChanged"
                          GotFocus="SnippetSearchBox_GotFocus" />
             </Border>
             <Button Grid.Column="1" Style="{StaticResource GhostButton}" Padding="5"
                     Margin="6,0,0,0" ToolTip="新增片段"
+                    AutomationProperties.Name="新增片段"
                     Click="AddSnippet_Click">
                 <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPlus}"/>
             </Button>
@@ -48,7 +53,7 @@
                 <DataTemplate>
                     <!-- 右键菜单放在 DataTemplate 的 Border 上（Style Setter 里不能挂事件/菜单，
                          会在运行时抛 XamlParseException）；命令经 Tag（窗口自身）绑定 -->
-                    <Border Padding="8,5" CornerRadius="6" Cursor="Hand"
+                    <Border Padding="8,5" CornerRadius="8" Cursor="Hand"
                             Background="Transparent"
                             MouseLeftButtonUp="SnippetItem_Click"
                             Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
@@ -63,20 +68,35 @@
                             </ContextMenu>
                         </Border.ContextMenu>
                         <StackPanel>
-                            <TextBlock Text="{Binding Title}"
-                                       FontSize="{StaticResource FontSizeBody}"
-                                       Foreground="{DynamicResource ForegroundBrush}"
-                                       TextTrimming="CharacterEllipsis" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Style="{StaticResource IconStyle}" Data="{StaticResource IconLock}"
+                                      Width="12" Height="12" Margin="0,0,4,0" VerticalAlignment="Center"
+                                      ToolTip="隐藏内容" AutomationProperties.Name="隐藏内容"
+                                      Visibility="{Binding IsSecret, Converter={StaticResource Bool2Vis}}" />
+                                <TextBlock Grid.Column="1" Text="{Binding Title}"
+                                           FontSize="{StaticResource FontSizeBody}"
+                                           Foreground="{DynamicResource ForegroundBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Grid>
                             <TextBlock Text="{Binding Subtitle}"
                                        FontSize="{StaticResource FontSizeCaption}"
-                                       Foreground="{DynamicResource ForegroundDimBrush}"
                                        TextTrimming="CharacterEllipsis">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource ForegroundDimBrush}" />
                                         <Setter Property="Visibility" Value="Visible" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding Subtitle}" Value="">
                                                 <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                            <!-- 选中态（AccentBackground 底）上把副标题提亮，保证小字对比度 -->
+                                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
+                                                <Setter Property="Opacity" Value="0.72" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -87,7 +107,7 @@
                 </DataTemplate>
             </ListBox.ItemTemplate>
             <ListBox.ItemContainerStyle>
-                <Style TargetType="ListBoxItem">
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource SnippetListItemStyle}">
                     <Setter Property="ToolTip" Value="{Binding Model.Content}" />
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding IsSecret}" Value="True">

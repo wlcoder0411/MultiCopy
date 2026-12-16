@@ -21,7 +21,7 @@
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="ConfirmButton" Style="{StaticResource PrimaryButton}"
                     Content="确定" Margin="0,0,8,0" IsDefault="True" Click="Confirm_Click" />
-            <Button Style="{StaticResource SecondaryButton}"
+            <Button x:Name="CancelButton" Style="{StaticResource SecondaryButton}"
                     Content="取消" IsCancel="True" />
         </StackPanel>
     </Grid>

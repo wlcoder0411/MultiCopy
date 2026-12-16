@@ -4,7 +4,7 @@ namespace MultiCopy.ViewModels;
 
 /// <summary>
 /// 片段列表条目包装：把 Snippet 映射为单行显示文本。
-/// Title = 名称（有名称时，隐藏内容加 🔒 前缀）或内容预览；
+/// Title = 名称或内容预览（隐藏内容的锁图标由视图按 <see cref="IsSecret"/> 绘制）；
 /// Subtitle = 有名称时的内容预览（隐藏内容打码）。
 /// </summary>
 public sealed class SnippetEntry
@@ -25,9 +25,7 @@ public sealed class SnippetEntry
         Model = model;
         IsSecret = model.IsSecret;
         string preview = model.IsSecret ? SecretMask : Preview(model.Content);
-        Title = string.IsNullOrWhiteSpace(model.Name)
-            ? preview
-            : (model.IsSecret ? "🔒 " + model.Name.Trim() : model.Name.Trim());
+        Title = string.IsNullOrWhiteSpace(model.Name) ? preview : model.Name.Trim();
         Subtitle = string.IsNullOrWhiteSpace(model.Name) ? string.Empty : preview;
     }
 

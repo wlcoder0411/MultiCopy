@@ -9,6 +9,9 @@
         WindowStartupLocation="Manual"
         Deactivated="Window_Deactivated"
         PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Bool2Vis" />
+    </Window.Resources>
     <Border Margin="8" Background="{DynamicResource CardBackgroundBrush}"
             BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
             CornerRadius="10" Padding="10"
@@ -34,6 +37,7 @@
             <!-- 片段列表 -->
             <ListBox x:Name="SnipList"
                      ItemsSource="{Binding Entries}"
+                     ItemContainerStyle="{StaticResource SnippetListItemStyle}"
                      HorizontalContentAlignment="Stretch"
                      BorderThickness="0" Background="Transparent"
                      MaxHeight="320"
@@ -41,24 +45,39 @@
                      VirtualizingPanel.IsVirtualizing="False">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
-                        <Border Padding="6,4" CornerRadius="6" Cursor="Hand"
+                        <Border Padding="6,4" CornerRadius="8" Cursor="Hand"
                                 Background="Transparent"
                                 MouseLeftButtonUp="SnippetItem_Click">
                             <StackPanel>
-                                <TextBlock Text="{Binding Title}"
-                                           FontSize="{StaticResource FontSizeBody}"
-                                           Foreground="{DynamicResource ForegroundBrush}"
-                                           TextTrimming="CharacterEllipsis" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Path Grid.Column="0" Style="{StaticResource IconStyle}" Data="{StaticResource IconLock}"
+                                          Width="12" Height="12" Margin="0,0,4,0" VerticalAlignment="Center"
+                                          ToolTip="隐藏内容" AutomationProperties.Name="隐藏内容"
+                                          Visibility="{Binding IsSecret, Converter={StaticResource Bool2Vis}}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Title}"
+                                               FontSize="{StaticResource FontSizeBody}"
+                                               Foreground="{DynamicResource ForegroundBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </Grid>
                                 <TextBlock Text="{Binding Subtitle}"
                                            FontSize="{StaticResource FontSizeCaption}"
-                                           Foreground="{DynamicResource ForegroundDimBrush}"
                                            TextTrimming="CharacterEllipsis">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource ForegroundDimBrush}" />
                                             <Setter Property="Visibility" Value="Visible" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding Subtitle}" Value="">
                                                     <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                                <!-- 选中态（AccentBackground 底）上把副标题提亮，保证小字对比度 -->
+                                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
+                                                    <Setter Property="Opacity" Value="0.72" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>

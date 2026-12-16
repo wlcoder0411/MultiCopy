@@ -23,8 +23,9 @@
     <!-- 搜索（放大镜） -->
     <Geometry x:Key="IconSearch">M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35</Geometry>
 
-    <!-- 更多操作（横向三点） -->
-    <Geometry x:Key="IconMore">M5 12h.01M12 12h.01M19 12h.01</Geometry>
+    <!-- 更多操作（横向三点）。用有三个实心小圆的几何（>0 高宽），
+         避免纯水平路径在 Stretch=Uniform 下包围盒高度为 0 导致渲染不可见 -->
+    <Geometry x:Key="IconMore">M6 10.6a1.4 1.4 0 1 0 0 2.8a1.4 1.4 0 1 0 0-2.8zM12 10.6a1.4 1.4 0 1 0 0 2.8a1.4 1.4 0 1 0 0-2.8zM18 10.6a1.4 1.4 0 1 0 0 2.8a1.4 1.4 0 1 0 0-2.8z</Geometry>
 
     <!-- 眼睛（监控开，睁眼） -->
     <Geometry x:Key="IconEye">M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z</Geometry>
@@ -40,6 +41,12 @@
 
     <!-- 片段库（书签） -->
     <Geometry x:Key="IconBookmark">M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z</Geometry>
+
+    <!-- 锁（片段库隐藏内容标记，替代 🔒 emoji 与线性图标统一） -->
+    <Geometry x:Key="IconLock">M7 11V7a5 5 0 0 1 10 0v4M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z</Geometry>
+
+    <!-- 右箭头（可点击行 / 可进入项） -->
+    <Geometry x:Key="IconChevronRight">M9 18l6-6-6-6</Geometry>
 
     <!-- 收编（队列线+加入号，Lucide list-plus：把剪贴板当前内容编入队列） -->
     <Geometry x:Key="IconListPlus">M16 5H3M11 12H3M16 19H3M18 9v6M21 12h-6</Geometry>

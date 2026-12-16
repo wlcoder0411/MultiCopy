@@ -6,7 +6,7 @@
         xmlns:infra="clr-namespace:MultiCopy.Infrastructure"
         Title="MultiCopy"
         Width="384" Height="560"
-        MinWidth="320" MinHeight="360"
+        MinWidth="368" MinHeight="360"
         Topmost="True"
         ShowInTaskbar="False"
         ResizeMode="CanResize"
@@ -55,28 +55,40 @@
              点击经 Tab_Click 处理（拖拽后需抑制误触，见 TabDragMove）；
              仅普通分组标签可拖拽重排（约束判断在 TabDragStart / Tab_DragOver） -->
         <DataTemplate x:Key="TabItemTemplate" DataType="{x:Type vm:ClipboardTab}">
-            <Button x:Name="TabPill" Style="{StaticResource TabPill}"
-                    Click="Tab_Click"
-                    PreviewMouseLeftButtonDown="TabDragStart"
-                    PreviewMouseMove="TabDragMove"
-                    AllowDrop="True"
-                    DragOver="Tab_DragOver"
-                    Drop="Tab_Drop"
-                    Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
-                <StackPanel Orientation="Horizontal">
-                    <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPin}"
-                          Width="11" Height="11" Margin="0,0,4,0"
-                          Stroke="{DynamicResource PinBrush}" Fill="{DynamicResource PinBrush}"
-                          Visibility="{Binding ShowPin, Converter={StaticResource Bool2Vis}}" />
-                    <TextBlock VerticalAlignment="Center" Text="{Binding Title}"
-                               Visibility="{Binding IsGroupTab, Converter={x:Static infra:InverseBoolToVisibilityConverter.Instance}}" />
-                    <TextBlock VerticalAlignment="Center" Text="{Binding Group.Name}"
-                               Visibility="{Binding IsGroupTab, Converter={StaticResource Bool2Vis}}" />
-                    <Ellipse Width="6" Height="6" Margin="5,0,0,0" VerticalAlignment="Center"
-                             Fill="{DynamicResource AccentBrush}"
-                             Visibility="{Binding Group.IsActiveGroup, Converter={StaticResource Bool2Vis}, FallbackValue=Collapsed}" />
-                </StackPanel>
-            </Button>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <!-- 类型筛选标签之前的分隔线：区分“分组标签”与“视图筛选”两层语义。
+                     折叠时列宽为 0，不影响其他标签排列 -->
+                <Border x:Name="TypeDivider" Grid.Column="0" Width="1" Height="14"
+                        Margin="0,0,6,0" VerticalAlignment="Center"
+                        Background="{DynamicResource BorderBrush}" Opacity="0.8"
+                        Visibility="Collapsed" />
+                <Button x:Name="TabPill" Grid.Column="1" Style="{StaticResource TabPill}"
+                        Click="Tab_Click"
+                        PreviewMouseLeftButtonDown="TabDragStart"
+                        PreviewMouseMove="TabDragMove"
+                        AllowDrop="True"
+                        DragOver="Tab_DragOver"
+                        Drop="Tab_Drop"
+                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPin}"
+                              Width="11" Height="11" Margin="0,0,4,0"
+                              Stroke="{DynamicResource PinBrush}" Fill="{DynamicResource PinBrush}"
+                              Visibility="{Binding ShowPin, Converter={StaticResource Bool2Vis}}" />
+                        <TextBlock VerticalAlignment="Center" Text="{Binding Title}"
+                                   Visibility="{Binding IsGroupTab, Converter={x:Static infra:InverseBoolToVisibilityConverter.Instance}}" />
+                        <TextBlock VerticalAlignment="Center" Text="{Binding Group.Name}"
+                                   Visibility="{Binding IsGroupTab, Converter={StaticResource Bool2Vis}}" />
+                        <Ellipse Width="6" Height="6" Margin="5,0,0,0" VerticalAlignment="Center"
+                                 Fill="{DynamicResource AccentBrush}"
+                                 Visibility="{Binding Group.IsActiveGroup, Converter={StaticResource Bool2Vis}, FallbackValue=Collapsed}" />
+                    </StackPanel>
+                </Button>
+            </Grid>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Kind}" Value="Group">
                     <Setter TargetName="TabPill" Property="ContextMenu" Value="{StaticResource TabGroupMenu}" />
@@ -84,6 +96,10 @@
                 <DataTrigger Binding="{Binding IsPinnedGroup}" Value="True">
                     <Setter TargetName="TabPill" Property="ToolTip"
                             Value="置顶分组：内容跨会话保留、不参与自动出队；不接收新复制内容" />
+                </DataTrigger>
+                <!-- 类型筛选固定在分组之后且顺序为 文本→图像→链接，故分隔线挂在第一个类型筛选标签 TypeText 上 -->
+                <DataTrigger Binding="{Binding Kind}" Value="TypeText">
+                    <Setter TargetName="TypeDivider" Property="Visibility" Value="Visible" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -105,9 +121,105 @@
             </Setter>
         </Style>
 
+        <!-- ============ 工具栏按钮：统一 26×26 点击热区与一致间距 ============ -->
+        <Style x:Key="ToolbarIconButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,2,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="ToolbarIconToggleButton" TargetType="ToggleButton" BasedOn="{StaticResource GhostToggleButton}">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,2,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- 工具栏图标：描边跟随按钮 Foreground，悬停提亮；监控开关开启时随 IsChecked 变强调色 -->
+        <Style x:Key="ToolbarIconStyle" TargetType="Path" BasedOn="{StaticResource IconStyle}">
+            <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}" />
+        </Style>
+
+        <!-- 灯泡：默认与其它工具栏图标同权（暗色），悬停时才用强调色 -->
+        <Style x:Key="HintIconButton" TargetType="Button" BasedOn="{StaticResource ToolbarIconButton}">
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 标签栏末端「＋」新建分组：轻量描边按钮，与标签药丸拉开层次 -->
+        <Style x:Key="AddGroupTabButton" TargetType="Button">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundDimBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="Transparent" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverOverlayBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource Self}}" Value="True" />
+                        <Condition Binding="{Binding Source={x:Static infra:InputModality.Current}, Path=IsKeyboardMode}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentTextBrush}" />
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 行内次要操作按钮（置顶 / 删除）：默认隐藏且不参与命中，悬停或选中该行时显示。
+             用 Opacity 而非 Visibility：保留右侧占位，按钮显现时文字与行高不抖动。 -->
+        <Style x:Key="RowActionButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <!-- 不可见时同时退出 Tab 焦点链，避免键盘把焦点落到看不见的按钮上误触 -->
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter Property="Opacity" Value="1" />
+                    <Setter Property="IsHitTestVisible" Value="True" />
+                    <Setter Property="Focusable" Value="True" />
+                    <Setter Property="IsTabStop" Value="True" />
+                </DataTrigger>
+                <!-- 选中态展示按钮仅用于键盘导航；鼠标右键选中后移开光标不再残留按钮与光圈 -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                        <Condition Binding="{Binding Source={x:Static infra:InputModality.Current}, Path=IsKeyboardMode}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Opacity" Value="1" />
+                    <Setter Property="IsHitTestVisible" Value="True" />
+                    <Setter Property="Focusable" Value="True" />
+                    <Setter Property="IsTabStop" Value="True" />
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <!-- ============ 内容行：文本 ============ -->
         <DataTemplate x:Key="TextItemTemplate" DataType="{x:Type vm:ClipboardItemRow}">
-            <Border x:Name="selectionRing" Margin="6,1" BorderThickness="2" CornerRadius="8"
+            <Border x:Name="selectionRing" Margin="6,0" BorderThickness="2" CornerRadius="10"
                     BorderBrush="Transparent" Background="Transparent"
                     PreviewMouseLeftButtonDown="ItemDragStart"
                     PreviewMouseMove="ItemDragMove"
@@ -142,17 +254,20 @@
                                   CommandParameter="{Binding PlacementTarget.DataContext.Item, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                     </ContextMenu>
                 </Border.ContextMenu>
-                <Border x:Name="card" Padding="8,6" CornerRadius="6" Cursor="Hand">
+                <Border x:Name="card" CornerRadius="8" Cursor="Hand">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
-                            <Setter Property="BorderBrush" Value="Transparent" />
-                            <Setter Property="BorderThickness" Value="0" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+                            <Setter Property="BorderThickness" Value="1" />
+                            <Setter Property="Padding" Value="8,6" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsPinnedContext}" Value="True">
                                     <Setter Property="Background" Value="{DynamicResource PinBackgroundBrush}" />
                                     <Setter Property="BorderBrush" Value="{DynamicResource PinBrush}" />
+                                    <!-- 2px 左边界代替四边 1px 边框：补内边距使置顶行与普通行等高、内容左缘对齐 -->
                                     <Setter Property="BorderThickness" Value="2,0,0,0" />
+                                    <Setter Property="Padding" Value="7,7,9,7" />
                                 </DataTrigger>
                                 <MultiDataTrigger>
                                     <MultiDataTrigger.Conditions>
@@ -185,39 +300,60 @@
 
                         <TextBlock Grid.Column="1" VerticalAlignment="Center" Margin="4,0,8,0"
                                    Text="{Binding Item.Preview}" ToolTip="{Binding Item.Text}"
-                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
+                                    <Style.Triggers>
+                                        <!-- 链接文本使用强调文字色，与「链接」筛选标签呼应 -->
+                                        <DataTrigger Binding="{Binding Item.IsLink}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
 
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- RelativeTime 在刚复制时为空串（不显示时间），满 1 分钟后显示相对时间 -->
                             <TextBlock Text="{Binding Item.RelativeTime}"
                                        FontSize="{StaticResource FontSizeCaption}"
                                        Foreground="{DynamicResource ForegroundDimBrush}"
                                        VerticalAlignment="Center" Margin="0,0,6,0" />
-                            <Button Style="{StaticResource GhostButton}" ToolTip="置顶"
+                            <Button Style="{StaticResource RowActionButton}" ToolTip="置顶"
+                                    AutomationProperties.Name="置顶"
                                     Command="{Binding DataContext.PinCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding Item}"
                                     Visibility="{Binding CanPin, Converter={StaticResource Bool2Vis}}">
                                 <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPin}" />
                             </Button>
                             <Button Style="{StaticResource GhostButton}" ToolTip="取消置顶"
+                                    AutomationProperties.Name="取消置顶"
                                     Command="{Binding DataContext.UnpinCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding Item}"
                                     Visibility="{Binding CanUnpin, Converter={StaticResource Bool2Vis}}">
                                 <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPin}"
                                       Stroke="{DynamicResource PinBrush}" Fill="{DynamicResource PinBrush}" />
                             </Button>
-                            <Button Style="{StaticResource GhostButton}" ToolTip="删除"
+                            <Button Style="{StaticResource RowActionButton}" ToolTip="删除"
+                                    AutomationProperties.Name="删除"
                                     Command="{Binding DataContext.DeleteItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding Item}">
-                                <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconClose}" />
+                                <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconClose}" StrokeThickness="1.3" />
                             </Button>
                         </StackPanel>
                     </Grid>
                 </Border>
             </Border>
             <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsSelected}" Value="True">
+                <!-- 选中光圈仅在键盘导航时显示：鼠标右键选中行后移开光标不再残留光圈 -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsSelected}" Value="True" />
+                        <Condition Binding="{Binding Source={x:Static infra:InputModality.Current}, Path=IsKeyboardMode}" Value="True" />
+                    </MultiDataTrigger.Conditions>
                     <Setter TargetName="selectionRing" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                </DataTrigger>
+                </MultiDataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
 
@@ -225,7 +361,7 @@
              悬停预览由 ResultsList 统一做命中测试（不走行级 MouseEnter：
              队列变化会重建行容器，鼠标静止时 WPF 不会为新容器补发 MouseEnter） -->
         <DataTemplate x:Key="ImageItemTemplate" DataType="{x:Type vm:ClipboardItemRow}">
-            <Border x:Name="selectionRing" Margin="6,1" BorderThickness="2" CornerRadius="8"
+            <Border x:Name="selectionRing" Margin="6,0" BorderThickness="2" CornerRadius="10"
                     BorderBrush="Transparent" Background="Transparent"
                     PreviewMouseLeftButtonDown="ItemDragStart"
                     PreviewMouseMove="ItemDragMove"
@@ -250,17 +386,20 @@
                                   CommandParameter="{Binding PlacementTarget.DataContext.Item, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                     </ContextMenu>
                 </Border.ContextMenu>
-                <Border x:Name="card" Padding="8,6" CornerRadius="6" Cursor="Hand">
+                <Border x:Name="card" CornerRadius="8" Cursor="Hand">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
-                            <Setter Property="BorderBrush" Value="Transparent" />
-                            <Setter Property="BorderThickness" Value="0" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+                            <Setter Property="BorderThickness" Value="1" />
+                            <Setter Property="Padding" Value="8,6" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsPinnedContext}" Value="True">
                                     <Setter Property="Background" Value="{DynamicResource PinBackgroundBrush}" />
                                     <Setter Property="BorderBrush" Value="{DynamicResource PinBrush}" />
+                                    <!-- 2px 左边界代替四边 1px 边框：补内边距使置顶行与普通行等高、内容左缘对齐 -->
                                     <Setter Property="BorderThickness" Value="2,0,0,0" />
+                                    <Setter Property="Padding" Value="7,7,9,7" />
                                 </DataTrigger>
                                 <MultiDataTrigger>
                                     <MultiDataTrigger.Conditions>
@@ -282,7 +421,7 @@
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="24" />
-                            <ColumnDefinition Width="104" />
+                            <ColumnDefinition Width="72" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
@@ -292,10 +431,13 @@
                                    FontSize="{StaticResource FontSizeCaption}"
                                    Text="{Binding Item.DisplayIndex}" />
 
-                        <Border Grid.Column="1" Width="96" Height="96" Margin="4,0"
-                                Background="{DynamicResource ThumbnailBackgroundBrush}"
-                                CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <Image Source="{Binding Item.Thumbnail}" Stretch="UniformToFill" Width="96" Height="96" />
+                        <Border Grid.Column="1" Width="64" Height="64" Margin="4,0"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                CornerRadius="6" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <!-- 用 ImageBrush 作背景：背景会按 Border.CornerRadius 裁剪，避免方形 Image 盖住圆角 -->
+                            <Border.Background>
+                                <ImageBrush ImageSource="{Binding Item.Thumbnail}" Stretch="UniformToFill" />
+                            </Border.Background>
                         </Border>
 
                         <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="8,0,8,0">
@@ -308,36 +450,45 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- RelativeTime 在刚复制时为空串（不显示时间），满 1 分钟后显示相对时间 -->
                             <TextBlock Text="{Binding Item.RelativeTime}"
                                        FontSize="{StaticResource FontSizeCaption}"
                                        Foreground="{DynamicResource ForegroundDimBrush}"
                                        VerticalAlignment="Center" Margin="0,0,6,0" />
-                            <Button Style="{StaticResource GhostButton}" ToolTip="置顶"
+                            <Button Style="{StaticResource RowActionButton}" ToolTip="置顶"
+                                    AutomationProperties.Name="置顶"
                                     Command="{Binding DataContext.PinCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding Item}"
                                     Visibility="{Binding CanPin, Converter={StaticResource Bool2Vis}}">
                                 <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPin}" />
                             </Button>
                             <Button Style="{StaticResource GhostButton}" ToolTip="取消置顶"
+                                    AutomationProperties.Name="取消置顶"
                                     Command="{Binding DataContext.UnpinCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding Item}"
                                     Visibility="{Binding CanUnpin, Converter={StaticResource Bool2Vis}}">
                                 <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPin}"
                                       Stroke="{DynamicResource PinBrush}" Fill="{DynamicResource PinBrush}" />
                             </Button>
-                            <Button Style="{StaticResource GhostButton}" ToolTip="删除"
+                            <Button Style="{StaticResource RowActionButton}" ToolTip="删除"
+                                    AutomationProperties.Name="删除"
                                     Command="{Binding DataContext.DeleteItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding Item}">
-                                <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconClose}" />
+                                <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconClose}" StrokeThickness="1.3" />
                             </Button>
                         </StackPanel>
                     </Grid>
                 </Border>
             </Border>
             <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsSelected}" Value="True">
+                <!-- 选中光圈仅在键盘导航时显示：鼠标右键选中行后移开光标不再残留光圈 -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsSelected}" Value="True" />
+                        <Condition Binding="{Binding Source={x:Static infra:InputModality.Current}, Path=IsKeyboardMode}" Value="True" />
+                    </MultiDataTrigger.Conditions>
                     <Setter TargetName="selectionRing" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                </DataTrigger>
+                </MultiDataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
 
@@ -348,9 +499,13 @@
                 <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPin}"
                       Width="13" Height="13" Margin="0,0,4,0"
                       Stroke="{DynamicResource PinBrush}" Fill="{DynamicResource PinBrush}" />
-                <TextBlock Text="{Binding Title}"
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
                            FontSize="{StaticResource FontSizeCaption}"
-                           Foreground="{DynamicResource PinBrush}" />
+                           Foreground="{DynamicResource PinBrush}" VerticalAlignment="Center" />
+                <!-- 操作说明退为小字弱色，不再整行金色抢视觉 -->
+                <TextBlock Text="双击粘贴 · 不会被 Ctrl+V 消耗" Margin="8,0,0,0"
+                           FontSize="{StaticResource FontSizeCaption}"
+                           Foreground="{DynamicResource ForegroundDimBrush}" VerticalAlignment="Center" />
             </StackPanel>
         </DataTemplate>
 
@@ -368,12 +523,18 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 工具栏 -->
-        <DockPanel Grid.Row="0" Margin="12,8,12,6">
-            <!-- 左侧：容量指示 + 操作提示灯泡（点击弹出当前提示）+ 撤销 -->
-            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+        <!-- 工具栏：Grid 左 * / 右 Auto。左组空间不足时被裁剪而不向右溢出覆盖右组按钮 -->
+        <Grid Grid.Row="0" Margin="12,8,12,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <!-- 左侧：容量指示 + 提示灯泡 + 撤销 / 收编 / 片段库。
+                 外包一层按列宽裁剪的 Border：极端窄宽/大字号下左组被裁剪，不会向右溢出盖住右组 -->
+            <Border Grid.Column="0" ClipToBounds="True">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <!-- 容量指示：达到上限时转为警示色 -->
-                <TextBlock VerticalAlignment="Center"
+                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold"
                            FontSize="{StaticResource FontSizeCaption}"
                            Text="{Binding CapacityText}">
                     <TextBlock.Style>
@@ -388,46 +549,36 @@
                     </TextBlock.Style>
                 </TextBlock>
 
-                <!-- 粘贴附加内容徽标：前缀/序号/后缀任一启用时显示，点击直达设置 -->
-                <TextBlock Margin="8,0,0,0" VerticalAlignment="Center"
-                           FontSize="{StaticResource FontSizeCaption}"
-                           Foreground="{DynamicResource AccentBrush}"
-                           Cursor="Hand"
-                           ToolTip="粘贴时将自动附加以上内容（点击打开设置）"
-                           Text="{Binding PasteBadgeText}"
-                           Visibility="{Binding HasPasteBadge, Converter={x:Static infra:BoolToVisibilityConverter.Instance}}"
-                           MouseLeftButtonDown="Settings_Click" />
-
                 <!-- 灯泡：点击弹出当前状态的操作提示（含空格预览），弹层内可打开完整说明 -->
-                <Button x:Name="HintButton" Style="{StaticResource GhostButton}" Padding="5"
-                        Margin="4,0,0,0" ToolTip="操作提示"
+                <Button x:Name="HintButton" Style="{StaticResource HintIconButton}" ToolTip="操作提示"
+                        AutomationProperties.Name="操作提示"
                         Click="Hint_Click">
-                    <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconBulb}"
-                          Width="14" Height="14" Stroke="{DynamicResource AccentBrush}" />
+                    <Path Style="{StaticResource ToolbarIconStyle}" Data="{StaticResource IconBulb}"
+                          Width="14" Height="14" />
                 </Button>
 
-                <Button Style="{StaticResource GhostButton}" Padding="5"
-                        Margin="2,0,0,0" VerticalAlignment="Center"
+                <Button Style="{StaticResource ToolbarIconButton}"
                         ToolTip="撤销上一步（Ctrl+Z）"
+                        AutomationProperties.Name="撤销上一步"
                         IsEnabled="{Binding CanUndo}"
                         Command="{Binding UndoLastRemovalCommand}">
-                    <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconUndo}"/>
+                    <Path Style="{StaticResource ToolbarIconStyle}" Data="{StaticResource IconUndo}"/>
                 </Button>
 
                 <!-- 收编：把剪贴板当前内容补进队列（软件未运行期间复制的；前台 Ctrl+V 手势的鼠标入口） -->
-                <Button x:Name="AdoptButton" Style="{StaticResource GhostButton}" Padding="5"
-                        Margin="2,0,0,0" VerticalAlignment="Center"
+                <Button x:Name="AdoptButton" Style="{StaticResource ToolbarIconButton}"
                         ToolTip="收编剪贴板内容到队列（软件未运行时复制的内容；窗口前台按 Ctrl+V 同效）"
+                        AutomationProperties.Name="收编当前剪贴板"
                         Click="AdoptClipboard_Click">
-                    <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconListPlus}"/>
+                    <Path Style="{StaticResource ToolbarIconStyle}" Data="{StaticResource IconListPlus}"/>
                 </Button>
 
                 <!-- 片段库：常用语句速取（不占队列、不常驻列表） -->
-                <Button x:Name="SnippetButton" Style="{StaticResource GhostButton}" Padding="5"
-                        Margin="2,0,0,0" VerticalAlignment="Center"
+                <Button x:Name="SnippetButton" Style="{StaticResource ToolbarIconButton}"
                         ToolTip="片段库：常用语句速取"
+                        AutomationProperties.Name="打开片段库"
                         Click="SnippetButton_Click">
-                    <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconBookmark}"/>
+                    <Path Style="{StaticResource ToolbarIconStyle}" Data="{StaticResource IconBookmark}"/>
                 </Button>
 
                 <!-- 提示浮层：StaysOpen=True + 自管理关闭（主窗口是 WS_EX_NOACTIVATE，
@@ -456,36 +607,40 @@
                                     Click="OpenHelp_Click">
                                 <TextBlock Text="查看全部快捷键 ›"
                                            FontSize="{StaticResource FontSizeCaption}"
-                                           Foreground="{DynamicResource AccentBrush}" />
+                                           Foreground="{DynamicResource AccentTextBrush}" />
                             </Button>
                         </StackPanel>
                     </Border>
                 </Popup>
-            </StackPanel>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                </StackPanel>
+            </Border>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <!-- 监控开关（眼睛图标，开=睁眼，关=闭眼） -->
-                <ToggleButton x:Name="MonitorToggle" Style="{StaticResource GhostToggleButton}" ToolTip="监控剪贴板开关"
-                              Margin="0,0,4,0"
+                <ToggleButton x:Name="MonitorToggle" Style="{StaticResource ToolbarIconToggleButton}" ToolTip="监控剪贴板开关"
+                              AutomationProperties.Name="监控剪贴板开关"
                               IsChecked="{Binding IsMonitoring, Mode=TwoWay}">
                     <Grid Width="16" Height="16">
-                        <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconEye}"
+                        <Path Style="{StaticResource ToolbarIconStyle}" Data="{StaticResource IconEye}"
                               Visibility="{Binding IsMonitoring, Converter={x:Static infra:BoolToVisibilityConverter.Instance}}"/>
-                        <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconEyeOff}">
+                        <Path Style="{StaticResource ToolbarIconStyle}" Data="{StaticResource IconEyeOff}">
                             <Path.Visibility>
                                 <Binding Path="IsMonitoring" Converter="{x:Static infra:InverseBoolToVisibilityConverter.Instance}"/>
                             </Path.Visibility>
                         </Path>
                     </Grid>
                 </ToggleButton>
-                <Button Style="{StaticResource GhostButton}" ToolTip="设置"
-                        Margin="0,0,4,0"
+                <Button Style="{StaticResource ToolbarIconButton}" ToolTip="设置"
+                        AutomationProperties.Name="设置"
                         Click="Settings_Click">
-                    <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconSettings}"/>
+                    <Path Style="{StaticResource ToolbarIconStyle}" Data="{StaticResource IconSettings}"/>
                 </Button>
-                <Button Style="{StaticResource GhostButton}" ToolTip="更多操作"
-                        Margin="0,0,4,0"
+                <Button Style="{StaticResource ToolbarIconButton}" ToolTip="更多操作"
+                        AutomationProperties.Name="更多操作"
                         Click="Overflow_Click">
-                    <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconMore}"/>
+                    <!-- 实心三点：直接填充几何，颜色跟随按钮 Foreground -->
+                    <Path Data="{StaticResource IconMore}" Width="16" Height="16" Stretch="Uniform"
+                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"
+                          Stroke="{x:Null}" />
                     <Button.ContextMenu>
                         <ContextMenu Placement="Bottom"
                                      Style="{StaticResource {x:Type ContextMenu}}"
@@ -509,62 +664,93 @@
                     </Button.ContextMenu>
                 </Button>
                 <ToggleButton x:Name="ModeToggle" Style="{StaticResource PillButton}"
+                              ToolTip="队列粘贴模式：开启后 Ctrl+V 按序粘贴队首并出队"
+                              AutomationProperties.Name="队列粘贴模式开关"
                               IsChecked="{Binding ModeOn, Mode=TwoWay}"
                               Content="{Binding ModeOn, Converter={x:Static infra:ModeLabelConverter.Instance}, Mode=OneWay}" />
             </StackPanel>
-        </DockPanel>
+        </Grid>
 
         <Separator Grid.Row="0" VerticalAlignment="Bottom"
                    Background="{DynamicResource BorderBrush}" Margin="0,2" />
 
-        <!-- 搜索框 -->
-        <Border Grid.Row="1" Margin="12,2,12,6" Style="{StaticResource SearchBorder}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Path Grid.Column="0" Style="{StaticResource IconStyle}"
-                      Data="{StaticResource IconSearch}" Margin="8,0,6,0"/>
-                <TextBox Grid.Column="1" x:Name="SearchBox"
-                         Style="{StaticResource SearchTextBoxStyle}"
-                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                         Tag="搜索复制内容…"
-                         GotFocus="SearchBox_GotFocus"
-                         LostFocus="SearchBox_LostFocus" />
-                <Button Grid.Column="2" Style="{StaticResource GhostButton}"
-                        Margin="2,0,2,0" Padding="4"
-                        ToolTip="清空搜索（Esc）"
-                        Command="{Binding ClearSearchCommand}"
-                        Visibility="{Binding IsSearching, Converter={x:Static infra:BoolToVisibilityConverter.Instance}}">
-                    <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconClose}"/>
-                </Button>
-            </Grid>
-        </Border>
+        <!-- 搜索框 + 粘贴附加内容徽标（徽标放搜索行右侧：不与工具栏图标争抢横向空间，窄窗也不重叠） -->
+        <Grid Grid.Row="1" Margin="12,2,12,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Style="{StaticResource SearchBorder}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Path Grid.Column="0" Style="{StaticResource IconStyle}"
+                          Data="{StaticResource IconSearch}" Margin="8,0,6,0"/>
+                    <TextBox Grid.Column="1" x:Name="SearchBox"
+                             Style="{StaticResource SearchTextBoxStyle}"
+                             AutomationProperties.Name="搜索复制内容"
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                             Tag="搜索复制内容…"
+                             GotFocus="SearchBox_GotFocus"
+                             LostFocus="SearchBox_LostFocus" />
+                    <Button Grid.Column="2" Style="{StaticResource GhostButton}"
+                            Margin="2,0,2,0" Padding="4"
+                            ToolTip="清空搜索（Esc）"
+                            AutomationProperties.Name="清空搜索"
+                            Command="{Binding ClearSearchCommand}"
+                            Visibility="{Binding IsSearching, Converter={x:Static infra:BoolToVisibilityConverter.Instance}}">
+                        <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconClose}"/>
+                    </Button>
+                </Grid>
+            </Border>
 
-        <!-- 标签栏：全部 / 置顶 / 各分组 / 类型筛选 + 新建分组；
-             溢出时横向滚动（滚动条隐藏，滚轮横滚，见 TabScroll_PreviewMouseWheel） -->
-        <ScrollViewer Grid.Row="2" x:Name="TabScroll"
-                      Margin="12,2,12,4"
-                      HorizontalScrollBarVisibility="Hidden"
-                      VerticalScrollBarVisibility="Disabled"
-                      PreviewMouseWheel="TabScroll_PreviewMouseWheel">
-            <StackPanel Orientation="Horizontal">
-                <ItemsControl ItemsSource="{Binding Tabs}" ItemTemplate="{StaticResource TabItemTemplate}">
+            <!-- 粘贴附加内容徽标：前缀/序号/后缀任一启用时显示，点击直达设置 -->
+            <Border Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center"
+                    Background="{DynamicResource AccentBackgroundBrush}" CornerRadius="6" Padding="8,4"
+                    Cursor="Hand"
+                    ToolTip="粘贴时将自动附加以上内容（点击打开设置）"
+                    Visibility="{Binding HasPasteBadge, Converter={x:Static infra:BoolToVisibilityConverter.Instance}}"
+                    MouseLeftButtonDown="Settings_Click">
+                <TextBlock Text="{Binding PasteBadgeText}"
+                           FontSize="{StaticResource FontSizeCaption}"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource AccentTextBrush}" />
+            </Border>
+        </Grid>
+
+        <!-- 标签栏：全部 / 置顶 / 各分组 / 类型筛选 + 新建分组。
+             标签区可横向滚动（溢出时用滚轮横滚，见 TabScroll_PreviewMouseWheel）；
+             「＋」固定在最右侧列，标签再多也始终可见，不会被滚出视口。 -->
+        <Grid Grid.Row="2" Margin="12,2,12,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ScrollViewer Grid.Column="0" x:Name="TabScroll"
+                          Focusable="False"
+                          HorizontalScrollBarVisibility="Hidden"
+                          VerticalScrollBarVisibility="Disabled"
+                          PreviewMouseWheel="TabScroll_PreviewMouseWheel">
+                <!-- 标签本身不可聚焦（↑↓ 用于列表选择），容器不参与 Tab 停靠，保证 Tab 能直达「＋」 -->
+                <ItemsControl ItemsSource="{Binding Tabs}" ItemTemplate="{StaticResource TabItemTemplate}"
+                              Focusable="False" IsTabStop="False">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <StackPanel Orientation="Horizontal" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>
-                <Button Style="{StaticResource GhostButton}" ToolTip="新建分组"
-                        VerticalAlignment="Center" Padding="5"
-                        Command="{Binding CreateGroupCommand}">
-                    <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPlus}"/>
-                </Button>
-            </StackPanel>
-        </ScrollViewer>
+            </ScrollViewer>
+            <Button Grid.Column="1" Style="{StaticResource AddGroupTabButton}" ToolTip="新建分组"
+                    AutomationProperties.Name="新建分组"
+                    Click="AddGroupButton_Click">
+                <Path Style="{StaticResource ToolbarIconStyle}" Data="{StaticResource IconPlus}"
+                      Width="12" Height="12" />
+            </Button>
+        </Grid>
 
         <!-- 列表区 -->
         <Grid Grid.Row="3">
@@ -622,8 +808,8 @@
                          PreviewMouseLeftButtonUp="ResultsList_PreviewMouseButtonUp"
                          PreviewMouseRightButtonUp="ResultsList_PreviewMouseButtonUp" />
 
-                <!-- 空状态覆盖层 -->
-                <StackPanel Margin="0,40,0,0" HorizontalAlignment="Center" VerticalAlignment="Top"
+                <!-- 空状态覆盖层：左右留边距并按可用宽度换行，默认窄窗也能显示完整提示 -->
+                <StackPanel Margin="24,40,24,0" HorizontalAlignment="Stretch" VerticalAlignment="Top"
                             IsHitTestVisible="False"
                             Visibility="{Binding ShowEmptyState, Converter={StaticResource Bool2Vis}}">
                     <!-- 搜索无结果 -->
@@ -632,6 +818,7 @@
                               Width="32" Height="32" HorizontalAlignment="Center"
                               StrokeThickness="1.5" />
                         <TextBlock Margin="0,10,0,0" HorizontalAlignment="Center"
+                                   TextAlignment="Center" TextWrapping="Wrap"
                                    FontSize="{StaticResource FontSizeBody}"
                                    Foreground="{DynamicResource ForegroundDimBrush}">
                             <Run Text="未找到匹配「" /><Run Text="{Binding SearchText}" /><Run Text="」的条目" />
@@ -643,10 +830,12 @@
                               Width="32" Height="32" HorizontalAlignment="Center"
                               StrokeThickness="1.5" />
                         <TextBlock Margin="0,10,0,0" HorizontalAlignment="Center"
+                                   TextAlignment="Center" TextWrapping="Wrap"
                                    FontSize="{StaticResource FontSizeBody}"
                                    Foreground="{DynamicResource ForegroundDimBrush}"
                                    Text="{Binding EmptyStateText}" />
-                        <TextBlock Margin="0,4,0,0" HorizontalAlignment="Center" TextAlignment="Center"
+                        <TextBlock Margin="0,4,0,0" HorizontalAlignment="Center"
+                                   TextAlignment="Center" TextWrapping="Wrap"
                                    FontSize="{StaticResource FontSizeCaption}"
                                    Foreground="{DynamicResource ForegroundDimBrush}"
                                    Text="{Binding EmptyStateHint}" />

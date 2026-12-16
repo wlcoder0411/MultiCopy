@@ -155,6 +155,11 @@ internal static class Win32
     [DllImport("user32.dll")]
     internal static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
+    // ---------- 窗口标题栏主题（DWM） ----------
+    /// <summary>设置 DWM 窗口属性（暗色标题栏 / 标题栏颜色等）。返回非零 HRESULT 表示不支持或失败。</summary>
+    [DllImport("dwmapi.dll")]
+    internal static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
     // ---------- 模拟输入 ----------
     [DllImport("user32.dll", SetLastError = true)]
     internal static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);

@@ -397,6 +397,8 @@ public partial class MainWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        // 句柄已创建但窗口尚未绘制：尽早应用标题栏主题，避免首次显示时闪一下浅色标题栏
+        ThemeService.ApplyWindowTheme(this);
         ApplyNoActivate();
         EnsureTopmost();
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
@@ -874,6 +876,20 @@ public partial class MainWindow : Window
         if (TabScroll.ScrollableWidth <= 0) return;
         TabScroll.ScrollToHorizontalOffset(TabScroll.HorizontalOffset - e.Delta / 3.0);
         e.Handled = true;
+    }
+
+    /// <summary>新建分组后把标签栏滚到最右，让新分组标签出现在固定「＋」按钮左侧可见。</summary>
+    private void AddGroupButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm == null) return;
+        int before = _vm.Tabs.Count;
+        _vm.CreateGroupCommand.Execute(null);
+        // 取消/未新增分组时不滚动；新增后等布局更新完成再滚到最右
+        if (_vm.Tabs.Count > before)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background,
+                new Action(() => TabScroll.ScrollToRightEnd()));
+        }
     }
 
     // ---------- 标签栏：拖拽重排普通分组 ----------

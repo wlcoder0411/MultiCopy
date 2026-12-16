@@ -134,7 +134,7 @@ public sealed class TrayIconService : IDisposable
             // 与 ⋯ 菜单一致：清空后撤销栈一并清空，不可恢复，需二次确认
             if (_queue.NormalCount == 0) return;
             if (!Views.ConfirmDialog.Show(_window, "清空普通队列",
-                    $"确定要清空普通队列的全部 {_queue.NormalCount} 条内容吗？此操作不可撤销。", "清空"))
+                    $"确定要清空普通队列的全部 {_queue.NormalCount} 条内容吗？此操作不可撤销。", "清空", danger: true))
                 return;
             _queue.ClearNormal();
         };

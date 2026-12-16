@@ -57,6 +57,11 @@ public partial class App : Application
 
         base.OnStartup(e);
 
+        // 注册窗口标题栏主题钩子：必须在创建任何窗口之前（覆盖主窗口与所有对话框）
+        ThemeService.InitializeWindowTheming();
+        // 输入模态跟踪：按钮焦点环只在键盘操作时显示，鼠标点击后不残留光圈
+        MultiCopy.Infrastructure.InputModality.Initialize();
+
         // 组装服务
         Queue = new ClipboardQueue();
         // 加载持久化的置顶项与分组（在 ViewModel 订阅 Changed 之前加载，避免触发不必要的 UI 刷新）

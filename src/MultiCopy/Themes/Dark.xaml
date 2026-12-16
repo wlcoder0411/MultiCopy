@@ -11,8 +11,14 @@
     <Color x:Key="CardBackgroundHoverColor">#333333</Color>
     <Color x:Key="BorderColor">#3A3A3A</Color>
     <Color x:Key="AccentColor">#6366F1</Color>
+    <!-- 强调色文字（用于选中标签 / 链接等彩色底上的小字）：暗色下提亮，保证对比度 -->
+    <Color x:Key="AccentTextColor">#A5B4FC</Color>
     <Color x:Key="AccentForegroundColor">#FFFFFF</Color>
     <Color x:Key="AccentBackgroundColor">#2A2B4A</Color>
+    <!-- 卡片描边：暗色下卡片靠底色区分，不加可见描边 -->
+    <Color x:Key="CardBorderColor">#00FFFFFF</Color>
+    <!-- 危险操作（清空 / 删除确认按钮） -->
+    <Color x:Key="DangerColor">#DC2626</Color>
     <Color x:Key="ForegroundColor">#E6E6E6</Color>
     <Color x:Key="ForegroundDimColor">#9A9A9A</Color>
     <Color x:Key="PinColor">#E3B341</Color>
@@ -21,14 +27,20 @@
     <Color x:Key="HoverOverlayColor">#14FFFFFF</Color>
     <!-- 缩略图背景：略深于 CardBackground，防亮色图片透白边 -->
     <Color x:Key="ThumbnailBackgroundColor">#1E1E1E</Color>
+    <!-- 滚动条滑块：暗色下细窄低对比，悬停略亮 -->
+    <Color x:Key="ScrollbarThumbColor">#4A4A55</Color>
+    <Color x:Key="ScrollbarThumbHoverColor">#61616E</Color>
 
     <SolidColorBrush x:Key="BackgroundBrush" Color="{StaticResource BackgroundColor}" />
     <SolidColorBrush x:Key="CardBackgroundBrush" Color="{StaticResource CardBackgroundColor}" />
     <SolidColorBrush x:Key="CardBackgroundHoverBrush" Color="{StaticResource CardBackgroundHoverColor}" />
     <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}" />
     <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+    <SolidColorBrush x:Key="AccentTextBrush" Color="{StaticResource AccentTextColor}" />
     <SolidColorBrush x:Key="AccentForegroundBrush" Color="{StaticResource AccentForegroundColor}" />
     <SolidColorBrush x:Key="AccentBackgroundBrush" Color="{StaticResource AccentBackgroundColor}" />
+    <SolidColorBrush x:Key="CardBorderBrush" Color="{StaticResource CardBorderColor}" />
+    <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
     <SolidColorBrush x:Key="ForegroundBrush" Color="{StaticResource ForegroundColor}" />
     <SolidColorBrush x:Key="ForegroundDimBrush" Color="{StaticResource ForegroundDimColor}" />
     <SolidColorBrush x:Key="PinBrush" Color="{StaticResource PinColor}" />
@@ -36,6 +48,8 @@
     <SolidColorBrush x:Key="PinBackgroundHoverBrush" Color="{StaticResource PinBackgroundHoverColor}" />
     <SolidColorBrush x:Key="HoverOverlayBrush" Color="{StaticResource HoverOverlayColor}" />
     <SolidColorBrush x:Key="ThumbnailBackgroundBrush" Color="{StaticResource ThumbnailBackgroundColor}" />
+    <SolidColorBrush x:Key="ScrollbarThumbBrush" Color="{StaticResource ScrollbarThumbColor}" />
+    <SolidColorBrush x:Key="ScrollbarThumbHoverBrush" Color="{StaticResource ScrollbarThumbHoverColor}" />
 
     <!-- ============ 系统颜色覆盖（让 WPF 默认控件适配暗黑主题） ============ -->
     <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}" Color="{StaticResource CardBackgroundColor}" />

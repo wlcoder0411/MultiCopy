@@ -53,8 +53,8 @@ public static class SettingsStorageService
             // 队列容量兜底：越界视为无效，回退默认值
             if (dto.MaxQueueItems < AppState.MinQueueItems || dto.MaxQueueItems > AppState.MaxQueueItemsLimit)
                 dto.MaxQueueItems = AppState.DefaultMaxQueueItems;
-            // 窗口几何合法性兜底：尺寸过小视为无效，回退到 XAML 默认值
-            if (dto.WindowWidth is double w && w < 320) dto.WindowWidth = null;
+            // 窗口几何合法性兜底：尺寸过小视为无效，回退到 XAML 默认值（主窗口 MinWidth 当前为 368）
+            if (dto.WindowWidth is double w && w < 368) dto.WindowWidth = null;
             if (dto.WindowHeight is double h && h < 360) dto.WindowHeight = null;
             // 主题枚举越界兜底
             if ((int)dto.Theme < (int)AppTheme.Dark || (int)dto.Theme > (int)AppTheme.Light)

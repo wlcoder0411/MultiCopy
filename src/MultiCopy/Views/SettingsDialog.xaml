@@ -1,13 +1,61 @@
 <Window x:Class="MultiCopy.Views.SettingsDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:infra="clr-namespace:MultiCopy.Infrastructure"
         Title="设置"
-        Width="420" Height="640"
+        Width="448" Height="660"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Background="{DynamicResource BackgroundBrush}"
         Foreground="{DynamicResource ForegroundBrush}">
+    <Window.Resources>
+        <!-- 可点击摘要行：整行可点、可键盘聚焦（前缀 / 后缀内容入口） -->
+        <Style x:Key="SettingsRowButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverOverlayBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource Self}}" Value="True" />
+                        <Condition Binding="{Binding Source={x:Static infra:InputModality.Current}, Path=IsKeyboardMode}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 说明 / 字段标签 -->
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundDimBrush}" />
+        </Style>
+    </Window.Resources>
+
     <Grid Margin="16,14">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -17,252 +65,240 @@
         <!-- 配置区：内容较多，放入 ScrollViewer，避免小屏 / 高缩放下预览与按钮被裁到窗口外 -->
         <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+            <StackPanel>
 
-        <!-- 启用开关 -->
-        <CheckBox Grid.Row="0" x:Name="EnableCheckBox"
-                  Content="启用全局快捷键（调出主窗口）"
-                  FontSize="{StaticResource FontSizeBody}"
-                  Foreground="{DynamicResource ForegroundBrush}"
-                  Margin="0,0,0,12"
-                  Checked="Enable_Changed" Unchecked="Enable_Changed" />
+                <!-- ============ 卡片 1：全局快捷键 ============ -->
+                <Border Style="{StaticResource CardPanel}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitleText}" Text="全局快捷键" />
 
-        <!-- 捕获区标签 -->
-        <TextBlock Grid.Row="1" Margin="0,0,0,4"
-                   FontSize="{StaticResource FontSizeCaption}"
-                   Foreground="{DynamicResource ForegroundDimBrush}"
-                   Text="快捷键组合：" />
+                        <CheckBox x:Name="EnableCheckBox"
+                                  Content="启用全局快捷键（调出主窗口）"
+                                  FontSize="{StaticResource FontSizeBody}"
+                                  Foreground="{DynamicResource ForegroundBrush}"
+                                  Margin="0,0,0,8"
+                                  Checked="Enable_Changed" Unchecked="Enable_Changed" />
 
-        <!-- 捕获 TextBox（按下组合键即记录，事件由 HotkeyCapture 挂接） -->
-        <Border Grid.Row="2" Style="{StaticResource SearchBorder}" Margin="0,0,0,4">
-            <TextBox x:Name="CaptureBox"
-                     Style="{StaticResource SearchTextBoxStyle}"
-                     IsReadOnly="True"
-                     Focusable="True"
-                     Padding="8,6"
-                     Tag="点击此处后按下组合键…" />
-        </Border>
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="快捷键组合：" Margin="0,0,0,4" />
+                        <!-- 捕获 TextBox（按下组合键即记录，事件由 HotkeyCapture 挂接） -->
+                        <Border Style="{StaticResource SearchBorder}" Margin="0,0,0,4">
+                            <TextBox x:Name="CaptureBox"
+                                     Style="{StaticResource SearchTextBoxStyle}"
+                                     AutomationProperties.Name="主快捷键组合"
+                                     IsReadOnly="True"
+                                     Focusable="True"
+                                     Padding="8,6"
+                                     Tag="点击此处后按下组合键…" />
+                        </Border>
+                        <TextBlock x:Name="HintBlock"
+                                   Style="{StaticResource FieldLabel}"
+                                   Text="需至少一个修饰键（Alt/Ctrl/Shift/Win）+ 一个主键"
+                                   TextWrapping="Wrap" />
 
-        <!-- 提示文字 -->
-        <TextBlock Grid.Row="3" x:Name="HintBlock"
-                   FontSize="{StaticResource FontSizeCaption}"
-                   Foreground="{DynamicResource ForegroundDimBrush}"
-                   Text="需至少一个修饰键（Alt/Ctrl/Shift/Win）+ 一个主键"
-                   TextWrapping="Wrap" />
+                        <Border Style="{StaticResource CardDivider}" />
 
-        <!-- 分隔线（主热键 / 片段速取热键） -->
-        <Border Grid.Row="4" BorderBrush="{DynamicResource ForegroundDimBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,12" Opacity="0.3" />
+                        <CheckBox x:Name="SnippetEnableCheckBox"
+                                  Content="启用片段速取热键（呼出片段库速取窗，默认 Alt+S）"
+                                  FontSize="{StaticResource FontSizeBody}"
+                                  Foreground="{DynamicResource ForegroundBrush}"
+                                  Margin="0,0,0,8"
+                                  Checked="Enable_Changed" Unchecked="Enable_Changed" />
+                        <Border Style="{StaticResource SearchBorder}" Margin="0,0,0,4">
+                            <TextBox x:Name="SnippetCaptureBox"
+                                     Style="{StaticResource SearchTextBoxStyle}"
+                                     AutomationProperties.Name="片段速取快捷键组合"
+                                     IsReadOnly="True"
+                                     Focusable="True"
+                                     Padding="8,6"
+                                     Tag="点击此处后按下组合键…" />
+                        </Border>
+                        <TextBlock x:Name="SnippetHintBlock"
+                                   Style="{StaticResource FieldLabel}"
+                                   Text="在任意窗口呼出片段速取框，搜索后 Enter 直接粘贴"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
 
-        <!-- 片段速取热键 -->
-        <CheckBox Grid.Row="5" x:Name="SnippetEnableCheckBox"
-                  Content="启用片段速取热键（呼出片段库速取窗，默认 Alt+S）"
-                  FontSize="{StaticResource FontSizeBody}"
-                  Foreground="{DynamicResource ForegroundBrush}"
-                  Margin="0,0,0,8"
-                  Checked="Enable_Changed" Unchecked="Enable_Changed" />
-        <Border Grid.Row="6" Style="{StaticResource SearchBorder}" Margin="0,0,0,4">
-            <TextBox x:Name="SnippetCaptureBox"
-                     Style="{StaticResource SearchTextBoxStyle}"
-                     IsReadOnly="True"
-                     Focusable="True"
-                     Padding="8,6"
-                     Tag="点击此处后按下组合键…" />
-        </Border>
-        <TextBlock Grid.Row="7" x:Name="SnippetHintBlock"
-                   FontSize="{StaticResource FontSizeCaption}"
-                   Foreground="{DynamicResource ForegroundDimBrush}"
-                   Text="在任意窗口呼出片段速取框，搜索后 Enter 直接粘贴"
-                   TextWrapping="Wrap" />
+                <!-- ============ 卡片 2：粘贴增强 ============ -->
+                <Border Style="{StaticResource CardPanel}" Margin="0,10,0,0">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitleText}" Text="粘贴增强" />
+                        <TextBlock Style="{StaticResource FieldLabel}"
+                                   Text="每次粘贴自动追加前缀 / 序号 / 后缀，默认无："
+                                   TextWrapping="Wrap" Margin="0,0,0,8" />
 
-        <!-- 分隔线（快捷键区 / 粘贴区） -->
-        <Border Grid.Row="8" BorderBrush="{DynamicResource ForegroundDimBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,12" Opacity="0.3" />
+                        <CheckBox x:Name="EnablePrefixCheckBox"
+                                  Content="启用前缀"
+                                  FontSize="{StaticResource FontSizeBody}"
+                                  Foreground="{DynamicResource ForegroundBrush}"
+                                  Margin="0,0,0,4"
+                                  Checked="SequenceDependency_Changed" Unchecked="SequenceDependency_Changed" />
 
-        <!-- 粘贴前后缀标签 -->
-        <TextBlock Grid.Row="9" Margin="0,0,0,8"
-                   FontSize="{StaticResource FontSizeCaption}"
-                   Foreground="{DynamicResource ForegroundDimBrush}"
-                   Text="粘贴前缀/后缀内容（每次粘贴自动追加，默认无）：" />
+                        <!-- 前缀内容摘要行（点击弹出多行编辑） -->
+                        <Button Style="{StaticResource SettingsRowButton}"
+                                Click="PrefixSummary_Click"
+                                AutomationProperties.Name="编辑前缀内容">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" x:Name="PrefixSummaryText"
+                                           FontSize="{StaticResource FontSizeCaption}"
+                                           Foreground="{DynamicResource ForegroundDimBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center" />
+                                <Path Grid.Column="1" Style="{StaticResource IconStyle}"
+                                      Data="{StaticResource IconChevronRight}"
+                                      Width="12" Height="12" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
 
-        <!-- 前缀启用开关 -->
-        <CheckBox Grid.Row="10" x:Name="EnablePrefixCheckBox"
-                  Content="启用前缀"
-                  FontSize="{StaticResource FontSizeBody}"
-                  Foreground="{DynamicResource ForegroundBrush}"
-                  Margin="0,0,0,4"
-                  Checked="SequenceDependency_Changed" Unchecked="SequenceDependency_Changed" />
+                        <!-- 序号自增配置区域（序号仅作用于前缀，需先启用前缀） -->
+                        <CheckBox x:Name="EnableSequenceCheckBox"
+                                  Content="启用序号自增（需启用前缀）"
+                                  FontSize="{StaticResource FontSizeBody}"
+                                  Foreground="{DynamicResource ForegroundBrush}"
+                                  Margin="0,8,0,4"
+                                  Checked="SequenceDependency_Changed" Unchecked="SequenceDependency_Changed" />
 
-        <!-- 前缀内容摘要框（点击弹出多行编辑） -->
-        <Border Grid.Row="11" Style="{StaticResource SearchBorder}" Cursor="Hand"
-                MouseLeftButtonDown="PrefixSummaryBorder_MouseLeftButtonDown">
-            <TextBox x:Name="PrefixSummaryTextBox"
-                     Style="{StaticResource SearchTextBoxStyle}"
-                     IsReadOnly="True"
-                     IsReadOnlyCaretVisible="False"
-                     Focusable="False"
-                     Text="点击此处编辑前缀内容…" />
-        </Border>
+                        <Grid x:Name="SequenceEditorGrid" Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
 
-        <!-- 序号自增配置区域（序号仅作用于前缀，需先启用前缀） -->
-        <CheckBox Grid.Row="12" x:Name="EnableSequenceCheckBox"
-                  Content="启用序号自增（需启用前缀）"
-                  FontSize="{StaticResource FontSizeBody}"
-                  Foreground="{DynamicResource ForegroundBrush}"
-                  Margin="0,8,0,4"
-                  Checked="SequenceDependency_Changed" Unchecked="SequenceDependency_Changed" />
+                            <!-- 起始序号 -->
+                            <TextBlock Grid.Column="0" Text="起始："
+                                       Style="{StaticResource FieldLabel}"
+                                       VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <Border Grid.Column="1" Style="{StaticResource SearchBorder}" Width="50" Margin="0,0,12,0">
+                                <TextBox x:Name="SequenceStartTextBox"
+                                         Style="{StaticResource SearchTextBoxStyle}"
+                                         AutomationProperties.Name="起始序号"
+                                         Padding="4,2"
+                                         PreviewTextInput="SequenceStartTextBox_PreviewTextInput"
+                                         DataObject.Pasting="SequenceStartTextBox_Pasting"
+                                         TextChanged="PreviewSetting_Changed" />
+                            </Border>
 
-        <Grid Grid.Row="13" x:Name="SequenceEditorGrid" Margin="0,0,0,4">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+                            <!-- 序号格式 -->
+                            <TextBlock Grid.Column="2" Text="格式："
+                                       Style="{StaticResource FieldLabel}"
+                                       VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <ComboBox Grid.Column="3" x:Name="SequenceFormatCombo"
+                                      AutomationProperties.Name="序号格式"
+                                      SelectedIndex="0" Margin="0,0,12,0"
+                                      FontSize="{StaticResource FontSizeCaption}"
+                                      SelectionChanged="PreviewSetting_Changed">
+                                <ComboBoxItem Content="1" />
+                                <ComboBoxItem Content="01" />
+                                <ComboBoxItem Content="(1)" />
+                                <ComboBoxItem Content="1." />
+                                <ComboBoxItem Content="1、" />
+                            </ComboBox>
 
-            <!-- 起始序号 -->
-            <TextBlock Grid.Column="0" Text="起始："
-                       FontSize="{StaticResource FontSizeCaption}"
-                       Foreground="{DynamicResource ForegroundDimBrush}"
-                       VerticalAlignment="Center" Margin="0,0,4,0" />
-            <Border Grid.Column="1" Style="{StaticResource SearchBorder}" Width="50" Margin="0,0,12,0">
-                    <TextBox x:Name="SequenceStartTextBox"
-                         Style="{StaticResource SearchTextBoxStyle}"
-                         Padding="4,2"
-                         PreviewTextInput="SequenceStartTextBox_PreviewTextInput"
-                         DataObject.Pasting="SequenceStartTextBox_Pasting"
-                         TextChanged="PreviewSetting_Changed" />
-            </Border>
+                            <!-- 序号位置 -->
+                            <TextBlock Grid.Column="4" Text="位置："
+                                       Style="{StaticResource FieldLabel}"
+                                       VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <ComboBox Grid.Column="5" x:Name="SequencePositionCombo"
+                                      AutomationProperties.Name="序号位置"
+                                      SelectedIndex="0"
+                                      FontSize="{StaticResource FontSizeCaption}"
+                                      SelectionChanged="PreviewSetting_Changed">
+                                <ComboBoxItem Content="前缀后" />
+                                <ComboBoxItem Content="前缀前" />
+                            </ComboBox>
+                        </Grid>
 
-            <!-- 序号格式 -->
-            <TextBlock Grid.Column="2" Text="格式："
-                       FontSize="{StaticResource FontSizeCaption}"
-                       Foreground="{DynamicResource ForegroundDimBrush}"
-                       VerticalAlignment="Center" Margin="0,0,4,0" />
-            <ComboBox Grid.Column="3" x:Name="SequenceFormatCombo"
-                      SelectedIndex="0" Margin="0,0,12,0"
-                      FontSize="{StaticResource FontSizeCaption}"
-                      SelectionChanged="PreviewSetting_Changed">
-                <ComboBoxItem Content="1" />
-                <ComboBoxItem Content="01" />
-                <ComboBoxItem Content="(1)" />
-                <ComboBoxItem Content="1." />
-                <ComboBoxItem Content="1、" />
-            </ComboBox>
+                        <CheckBox x:Name="EnableSuffixCheckBox"
+                                  Content="启用后缀"
+                                  FontSize="{StaticResource FontSizeBody}"
+                                  Foreground="{DynamicResource ForegroundBrush}"
+                                  Margin="0,8,0,4"
+                                  Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed" />
 
-            <!-- 序号位置 -->
-            <TextBlock Grid.Column="4" Text="位置："
-                       FontSize="{StaticResource FontSizeCaption}"
-                       Foreground="{DynamicResource ForegroundDimBrush}"
-                       VerticalAlignment="Center" Margin="0,0,4,0" />
-            <ComboBox Grid.Column="5" x:Name="SequencePositionCombo"
-                      SelectedIndex="0"
-                      FontSize="{StaticResource FontSizeCaption}"
-                      SelectionChanged="PreviewSetting_Changed">
-                <ComboBoxItem Content="前缀后" />
-                <ComboBoxItem Content="前缀前" />
-            </ComboBox>
-        </Grid>
+                        <!-- 后缀内容摘要行（点击弹出多行编辑） -->
+                        <Button Style="{StaticResource SettingsRowButton}"
+                                Click="SuffixSummary_Click"
+                                AutomationProperties.Name="编辑后缀内容">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" x:Name="SuffixSummaryText"
+                                           FontSize="{StaticResource FontSizeCaption}"
+                                           Foreground="{DynamicResource ForegroundDimBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center" />
+                                <Path Grid.Column="1" Style="{StaticResource IconStyle}"
+                                      Data="{StaticResource IconChevronRight}"
+                                      Width="12" Height="12" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
 
-        <!-- 后缀启用开关 -->
-        <CheckBox Grid.Row="14" x:Name="EnableSuffixCheckBox"
-                  Content="启用后缀"
-                  FontSize="{StaticResource FontSizeBody}"
-                  Foreground="{DynamicResource ForegroundBrush}"
-                  Margin="0,8,0,4"
-                  Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed" />
+                        <Border Style="{StaticResource CardDivider}" />
 
-        <!-- 后缀内容摘要框（点击弹出多行编辑） -->
-        <Border Grid.Row="15" Style="{StaticResource SearchBorder}" Cursor="Hand"
-                MouseLeftButtonDown="SuffixSummaryBorder_MouseLeftButtonDown">
-            <TextBox x:Name="SuffixSummaryTextBox"
-                     Style="{StaticResource SearchTextBoxStyle}"
-                     IsReadOnly="True"
-                     IsReadOnlyCaretVisible="False"
-                     Focusable="False"
-                     Text="点击此处编辑后缀内容…" />
-        </Border>
+                        <!-- 粘贴效果预览：放在略深一层的底色面板里，与设置项区分 -->
+                        <Border Background="{DynamicResource BackgroundBrush}" CornerRadius="6" Padding="8,6">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="粘贴效果预览：" />
+                                <TextBlock x:Name="PreviewTextBlock" Margin="0,3,0,0"
+                                           FontSize="{StaticResource FontSizeCaption}"
+                                           Foreground="{DynamicResource ForegroundBrush}"
+                                           TextWrapping="Wrap" MaxHeight="52"
+                                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
 
-        <!-- 分隔线（粘贴区 / 队列容量区） -->
-        <Border Grid.Row="16" BorderBrush="{DynamicResource ForegroundDimBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,12" Opacity="0.3" />
+                <!-- ============ 卡片 3：队列与采集 ============ -->
+                <Border Style="{StaticResource CardPanel}" Margin="0,10,0,0">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitleText}" Text="队列与采集" />
 
-        <!-- 队列容量上限 -->
-        <TextBlock Grid.Row="17" Margin="0,0,0,8"
-                   FontSize="{StaticResource FontSizeCaption}"
-                   Foreground="{DynamicResource ForegroundDimBrush}"
-                   Text="队列容量上限（普通队列存满后暂停采集，不清理已有条目）：" />
-        <Grid Grid.Row="18" Margin="0,0,0,4">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <Border Grid.Column="0" Style="{StaticResource SearchBorder}" Width="50" Margin="0,0,8,0">
-                <TextBox x:Name="QueueCapacityTextBox"
-                         Style="{StaticResource SearchTextBoxStyle}"
-                         Padding="4,2"
-                         PreviewTextInput="QueueCapacityTextBox_PreviewTextInput"
-                         DataObject.Pasting="QueueCapacityTextBox_Pasting" />
-            </Border>
-            <TextBlock Grid.Column="1" Text="条（5–200）"
-                       FontSize="{StaticResource FontSizeCaption}"
-                       Foreground="{DynamicResource ForegroundDimBrush}"
-                       VerticalAlignment="Center" />
-        </Grid>
+                        <TextBlock Style="{StaticResource FieldLabel}"
+                                   Text="队列容量上限（普通队列存满后暂停采集，不清理已有条目）："
+                                   TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <Grid Margin="0,0,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Style="{StaticResource SearchBorder}" Width="50" Margin="0,0,8,0">
+                                <TextBox x:Name="QueueCapacityTextBox"
+                                         Style="{StaticResource SearchTextBoxStyle}"
+                                         AutomationProperties.Name="队列容量上限"
+                                         Padding="4,2"
+                                         PreviewTextInput="QueueCapacityTextBox_PreviewTextInput"
+                                         DataObject.Pasting="QueueCapacityTextBox_Pasting" />
+                            </Border>
+                            <TextBlock Grid.Column="1" Text="条（5–200）"
+                                       Style="{StaticResource FieldLabel}"
+                                       VerticalAlignment="Center" />
+                        </Grid>
 
-        <!-- 分隔线（队列容量区 / 采集过滤区） -->
-        <Border Grid.Row="19" BorderBrush="{DynamicResource ForegroundDimBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,12" Opacity="0.3" />
+                        <Border Style="{StaticResource CardDivider}" />
 
-        <!-- 注入式复制过滤 -->
-        <CheckBox Grid.Row="20" x:Name="IgnoreInjectedCopyCheckBox"
-                  Content="过滤程序注入的复制（划词助手等）"
-                  FontSize="{StaticResource FontSizeBody}"
-                  Foreground="{DynamicResource ForegroundBrush}"
-                  Margin="0,0,0,4" />
-        <TextBlock Grid.Row="21" Margin="0,0,0,4"
-                   FontSize="{StaticResource FontSizeCaption}"
-                   Foreground="{DynamicResource ForegroundDimBrush}"
-                   Text="AI 客户端（豆包 / 夸克 / 千问）会用「选中文字」悄悄复制一次来取词，开启后这类内容不再入队。在远程桌面中使用时请关闭。"
-                   TextWrapping="Wrap" />
-
-        <!-- 粘贴效果预览 -->
-        <StackPanel Grid.Row="22" Margin="0,2,0,0">
-            <TextBlock FontSize="{StaticResource FontSizeCaption}"
-                       Foreground="{DynamicResource ForegroundDimBrush}"
-                       Text="粘贴效果预览：" />
-            <TextBlock x:Name="PreviewTextBlock" Margin="0,3,0,0"
-                       FontSize="{StaticResource FontSizeCaption}"
-                       Foreground="{DynamicResource ForegroundBrush}"
-                       TextWrapping="Wrap" MaxHeight="52"
-                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
-        </StackPanel>
-
-            </Grid>
+                        <CheckBox x:Name="IgnoreInjectedCopyCheckBox"
+                                  Content="过滤程序注入的复制（划词助手等）"
+                                  FontSize="{StaticResource FontSizeBody}"
+                                  Foreground="{DynamicResource ForegroundBrush}"
+                                  Margin="0,0,0,4" />
+                        <TextBlock Style="{StaticResource FieldLabel}"
+                                   Text="AI 客户端（豆包 / 夸克 / 千问）会用「选中文字」悄悄复制一次来取词，开启后这类内容不再入队。在远程桌面中使用时请关闭。"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
         </ScrollViewer>
 
         <!-- 按钮区：固定在窗口底部，不随内容滚动消失 -->

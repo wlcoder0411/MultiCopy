@@ -48,6 +48,11 @@ public sealed partial class ClipboardTab : ObservableObject
     /// <summary>是否为分组标签（决定右键菜单与标题绑定路径）。</summary>
     public bool IsGroupTab => Kind == ClipboardTabKind.Group;
 
+    /// <summary>是否为类型筛选标签（文本 / 图像 / 链接）：属于次级筛选，样式比主标签更紧凑。</summary>
+    public bool IsTypeFilter => Kind is ClipboardTabKind.TypeText
+                                     or ClipboardTabKind.TypeImage
+                                     or ClipboardTabKind.TypeLink;
+
     /// <summary>标签的稳定标识（RebuildTabs 恢复选中用）：分组用 Id，固定标签用 Kind。</summary>
     public string TabId => Kind == ClipboardTabKind.Group ? $"group:{Group?.Id}" : Kind.ToString();
 

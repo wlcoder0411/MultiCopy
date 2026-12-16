@@ -35,6 +35,10 @@ public partial class SettingsDialog : Window
         _hotkey = hotkey;
         _original = hotkey.CurrentSettings;
         InitializeComponent();
+        // 高 DPI / 小屏适配：初始尺寸不超过工作区，底部按钮固定区始终可见（内容区可滚动）
+        var workArea = SystemParameters.WorkArea;
+        Width = Math.Min(Width, Math.Max(400, workArea.Width - 24));
+        Height = Math.Min(Height, Math.Max(360, workArea.Height - 24));
         _mainCapture = new HotkeyCapture(CaptureBox, HintBlock);
         _snippetCapture = new HotkeyCapture(SnippetCaptureBox, SnippetHintBlock);
 
@@ -74,22 +78,26 @@ public partial class SettingsDialog : Window
         Loaded += (_, _) => { if (EnableCheckBox.IsChecked == true) CaptureBox.Focus(); };
     }
 
-    /// <summary>更新前缀摘要框显示：空时显示提示，非空时把换行显示为 ↵。</summary>
+    /// <summary>更新前缀摘要行显示：空时显示提示（弱色），非空时把换行显示为 ↵。</summary>
     private void UpdatePrefixSummary()
     {
-        string display = string.IsNullOrEmpty(_currentPrefix)
+        bool empty = string.IsNullOrEmpty(_currentPrefix);
+        PrefixSummaryText.Text = empty
             ? "点击此处编辑前缀内容…"
             : _currentPrefix.Replace("\r\n", "↵ ").Replace("\n", "↵ ");
-        PrefixSummaryTextBox.Text = display;
+        PrefixSummaryText.SetResourceReference(TextBlock.ForegroundProperty,
+            empty ? "ForegroundDimBrush" : "ForegroundBrush");
     }
 
-    /// <summary>更新后缀摘要框显示：空时显示提示，非空时把换行显示为 ↵。</summary>
+    /// <summary>更新后缀摘要行显示：空时显示提示（弱色），非空时把换行显示为 ↵。</summary>
     private void UpdateSuffixSummary()
     {
-        string display = string.IsNullOrEmpty(_currentSuffix)
+        bool empty = string.IsNullOrEmpty(_currentSuffix);
+        SuffixSummaryText.Text = empty
             ? "点击此处编辑后缀内容…"
             : _currentSuffix.Replace("\r\n", "↵ ").Replace("\n", "↵ ");
-        SuffixSummaryTextBox.Text = display;
+        SuffixSummaryText.SetResourceReference(TextBlock.ForegroundProperty,
+            empty ? "ForegroundDimBrush" : "ForegroundBrush");
     }
 
     // ---------- 粘贴效果实时预览 ----------
@@ -156,8 +164,8 @@ public partial class SettingsDialog : Window
             : result;
     }
 
-    /// <summary>点击前缀摘要框：弹出多行编辑对话框。</summary>
-    private void PrefixSummaryBorder_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    /// <summary>点击前缀摘要行：弹出多行编辑对话框。</summary>
+    private void PrefixSummary_Click(object sender, RoutedEventArgs e)
     {
         string? result = EditPasteSuffixDialog.Show(this, "编辑前缀内容", _currentPrefix);
         if (result != null)
@@ -168,8 +176,8 @@ public partial class SettingsDialog : Window
         }
     }
 
-    /// <summary>点击后缀摘要框：弹出多行编辑对话框。</summary>
-    private void SuffixSummaryBorder_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    /// <summary>点击后缀摘要行：弹出多行编辑对话框。</summary>
+    private void SuffixSummary_Click(object sender, RoutedEventArgs e)
     {
         string? result = EditPasteSuffixDialog.Show(this, "编辑后缀内容", _currentSuffix);
         if (result != null)
@@ -298,10 +306,13 @@ public partial class SettingsDialog : Window
 
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
         {
-            e.Handled = true; // 阻止文本输入
-
             // Alt 按下时 e.Key=System，真正按键在 SystemKey
             Key key = (e.Key == Key.System) ? e.SystemKey : e.Key;
+
+            // Tab / Shift+Tab 不拦截，保留焦点导航；Esc 不拦截，交给对话框取消按钮关闭
+            if (key == Key.Tab || key == Key.Escape) return;
+
+            e.Handled = true; // 阻止文本输入
 
             // 纯修饰键：等待主键，不记录
             if (IsModifierKey(key)) return;
@@ -373,9 +384,9 @@ public partial class SettingsDialog : Window
         var (ok, error) = _hotkey.UpdateSettings(enabled, mods, key);
         if (!ok)
         {
-            MessageBox.Show(this, error, "快捷键注册失败",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-            HintBlock.Text = error;
+            ConfirmDialog.ShowInfo(this, "快捷键注册失败",
+                error ?? "快捷键注册失败，请换一组组合试试。", "确定");
+            HintBlock.Text = error ?? string.Empty;
             return false;
         }
 
@@ -387,9 +398,9 @@ public partial class SettingsDialog : Window
             snippetEnabled ? _snippetCapture.VirtualKey : 0);
         if (!snipOk)
         {
-            MessageBox.Show(this, snipError, "快捷键注册失败",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-            SnippetHintBlock.Text = snipError;
+            ConfirmDialog.ShowInfo(this, "快捷键注册失败",
+                snipError ?? "快捷键注册失败，请换一组组合试试。", "确定");
+            SnippetHintBlock.Text = snipError ?? string.Empty;
             return false;
         }
         SnippetHintBlock.Text = "已生效" + (snippetEnabled
@@ -413,14 +424,15 @@ public partial class SettingsDialog : Window
             || queueCapacity < MultiCopy.State.AppState.MinQueueItems
             || queueCapacity > MultiCopy.State.AppState.MaxQueueItemsLimit)
         {
-            MessageBox.Show(this,
+            ConfirmDialog.ShowInfo(this, "队列容量无效",
                 $"队列容量需在 {MultiCopy.State.AppState.MinQueueItems}–{MultiCopy.State.AppState.MaxQueueItemsLimit} 之间。",
-                "队列容量无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "确定");
             QueueCapacityTextBox.Focus();
             return false;
         }
 
         var currentSettings = SettingsStorageService.Load();
+        var appState = MultiCopy.State.AppState.Instance;
         bool settingsChanged = false;
         if (currentSettings.PastePrefix != prefix)
         {
@@ -447,11 +459,11 @@ public partial class SettingsDialog : Window
             currentSettings.IsPrefixSequenceEnabled = sequenceEnabled;
             settingsChanged = true;
         }
+        // 以内存中打开对话框时的起始序号为基准判断是否变更（UI 初值来源），避免磁盘/内存分叉时误判
+        bool sequenceStartChanged = appState.PrefixSequenceStart != sequenceStart;
         if (currentSettings.PrefixSequenceStart != sequenceStart)
         {
             currentSettings.PrefixSequenceStart = sequenceStart;
-            // 起始序号变更时，当前序号也重置到新起始值
-            currentSettings.PrefixSequenceCurrent = sequenceStart;
             settingsChanged = true;
         }
         if (currentSettings.PrefixSequenceFormat != seqFormat)
@@ -474,10 +486,14 @@ public partial class SettingsDialog : Window
             currentSettings.IgnoreInjectedCopy = ignoreInjectedCopy;
             settingsChanged = true;
         }
-        // 当前序号值可能已因粘贴递增，始终写回最新值
-        if (currentSettings.PrefixSequenceCurrent != MultiCopy.State.AppState.Instance.PrefixSequenceCurrent)
+        // 当前序号值可能已因粘贴递增，写回最新值；若起始序号变更，则重置到新起始值
+        // （不能被内存中尚未重置的旧当前值覆盖）
+        int desiredSequenceCurrent = sequenceStartChanged
+            ? sequenceStart
+            : Math.Max(appState.PrefixSequenceCurrent, sequenceStart);
+        if (currentSettings.PrefixSequenceCurrent != desiredSequenceCurrent)
         {
-            currentSettings.PrefixSequenceCurrent = MultiCopy.State.AppState.Instance.PrefixSequenceCurrent;
+            currentSettings.PrefixSequenceCurrent = desiredSequenceCurrent;
             settingsChanged = true;
         }
         if (settingsChanged)
@@ -485,7 +501,7 @@ public partial class SettingsDialog : Window
             SettingsStorageService.Save(currentSettings);
         }
 
-        var state = MultiCopy.State.AppState.Instance;
+        var state = appState;
         state.PastePrefix = prefix;
         state.PasteSuffix = suffix;
         state.IsPastePrefixEnabled = prefixEnabled;
@@ -496,8 +512,8 @@ public partial class SettingsDialog : Window
         state.PrefixSequencePosition = seqPosition;
         state.MaxQueueItems = queueCapacity; // Setter 内夹取范围，变化时经事件刷新主界面 n/N
         state.IgnoreInjectedCopy = ignoreInjectedCopy;
-        // 起始序号变更时同步重置当前序号
-        if (state.PrefixSequenceCurrent < sequenceStart)
+        // 起始序号变更时同步重置当前序号（无论旧当前值大于或小于新起始值）
+        if (sequenceStartChanged || state.PrefixSequenceCurrent < sequenceStart)
             state.PrefixSequenceCurrent = sequenceStart;
         return true;
     }

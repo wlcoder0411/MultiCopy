@@ -63,8 +63,7 @@ public partial class SnippetEditDialog : Window
     {
         if (string.IsNullOrWhiteSpace(ContentTextBox.Text))
         {
-            MessageBox.Show(this, "片段内容不能为空。", "提示",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            ConfirmDialog.ShowInfo(this, "提示", "片段内容不能为空。", "确定");
             return;
         }
         DialogResult = true;

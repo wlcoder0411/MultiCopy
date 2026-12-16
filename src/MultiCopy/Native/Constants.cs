@@ -56,7 +56,21 @@ internal static class Constants
     public static readonly IntPtr HWND_NOTOPMOST = new(-2);
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOMOVE = 0x0002;
+    public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
+    public const uint SWP_FRAMECHANGED = 0x0020;
+
+    // DWM 窗口标题栏属性（DwmSetWindowAttribute）
+    /// <summary>暗色模式标题栏（Win10 2004+ / Win11）</summary>
+    public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    /// <summary>暗色模式标题栏（Win10 1809–1909 旧编号）</summary>
+    public const int DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
+    /// <summary>窗口边框颜色（Win11 22000+，COLORREF）</summary>
+    public const int DWMWA_BORDER_COLOR = 34;
+    /// <summary>标题栏背景颜色（Win11 22000+，COLORREF）</summary>
+    public const int DWMWA_CAPTION_COLOR = 35;
+    /// <summary>标题栏文字颜色（Win11 22000+，COLORREF）</summary>
+    public const int DWMWA_TEXT_COLOR = 36;
 
     // 全局内存分配标志
     public const uint GMEM_MOVEABLE = 0x0002;

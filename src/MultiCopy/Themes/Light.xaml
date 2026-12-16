@@ -5,29 +5,42 @@
     <!-- ============ 亮色主题语义 Token ============
          与 Dark.xaml 同名 key，切换主题时 ThemeService 替换 MergedDictionaries 项。 -->
 
-    <Color x:Key="BackgroundColor">#FFFFFF</Color>
-    <Color x:Key="CardBackgroundColor">#F4F4F5</Color>
-    <Color x:Key="CardBackgroundHoverColor">#E4E4E7</Color>
+    <!-- 亮色层级：窗口画布略灰、卡片纯白 + 极淡描边，让列表卡片有“浮起”感 -->
+    <Color x:Key="BackgroundColor">#F8F8FA</Color>
+    <Color x:Key="CardBackgroundColor">#FFFFFF</Color>
+    <Color x:Key="CardBackgroundHoverColor">#F1F1F5</Color>
     <Color x:Key="BorderColor">#D4D4D8</Color>
     <Color x:Key="AccentColor">#6366F1</Color>
+    <!-- 强调色文字（用于选中标签 / 链接等彩色底上的小字）：亮色下加深，保证对比度 -->
+    <Color x:Key="AccentTextColor">#4F46E5</Color>
     <Color x:Key="AccentForegroundColor">#FFFFFF</Color>
     <Color x:Key="AccentBackgroundColor">#EEF2FF</Color>
+    <Color x:Key="CardBorderColor">#DDDDE3</Color>
+    <!-- 危险操作（清空 / 删除确认按钮） -->
+    <Color x:Key="DangerColor">#DC2626</Color>
     <Color x:Key="ForegroundColor">#18181B</Color>
     <Color x:Key="ForegroundDimColor">#71717A</Color>
     <Color x:Key="PinColor">#B45309</Color>
-    <Color x:Key="PinBackgroundColor">#FEF3C7</Color>
-    <Color x:Key="PinBackgroundHoverColor">#FDE68A</Color>
+    <!-- 置顶底色：亮色下用更淡的暖色底，靠金色图钉与 2px 左边条表达置顶，避免整块高饱和黄色抢眼 -->
+    <Color x:Key="PinBackgroundColor">#FFF6DC</Color>
+    <Color x:Key="PinBackgroundHoverColor">#FBEBBC</Color>
     <Color x:Key="HoverOverlayColor">#0F000000</Color>
     <!-- 缩略图背景：略深于 CardBackground，防亮色图片透白边 -->
     <Color x:Key="ThumbnailBackgroundColor">#E8E8E8</Color>
+    <!-- 滚动条滑块：亮色下浅灰，悬停略深 -->
+    <Color x:Key="ScrollbarThumbColor">#C4C4CC</Color>
+    <Color x:Key="ScrollbarThumbHoverColor">#A1A1AA</Color>
 
     <SolidColorBrush x:Key="BackgroundBrush" Color="{StaticResource BackgroundColor}" />
     <SolidColorBrush x:Key="CardBackgroundBrush" Color="{StaticResource CardBackgroundColor}" />
     <SolidColorBrush x:Key="CardBackgroundHoverBrush" Color="{StaticResource CardBackgroundHoverColor}" />
     <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}" />
     <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+    <SolidColorBrush x:Key="AccentTextBrush" Color="{StaticResource AccentTextColor}" />
     <SolidColorBrush x:Key="AccentForegroundBrush" Color="{StaticResource AccentForegroundColor}" />
     <SolidColorBrush x:Key="AccentBackgroundBrush" Color="{StaticResource AccentBackgroundColor}" />
+    <SolidColorBrush x:Key="CardBorderBrush" Color="{StaticResource CardBorderColor}" />
+    <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
     <SolidColorBrush x:Key="ForegroundBrush" Color="{StaticResource ForegroundColor}" />
     <SolidColorBrush x:Key="ForegroundDimBrush" Color="{StaticResource ForegroundDimColor}" />
     <SolidColorBrush x:Key="PinBrush" Color="{StaticResource PinColor}" />
@@ -35,6 +48,8 @@
     <SolidColorBrush x:Key="PinBackgroundHoverBrush" Color="{StaticResource PinBackgroundHoverColor}" />
     <SolidColorBrush x:Key="HoverOverlayBrush" Color="{StaticResource HoverOverlayColor}" />
     <SolidColorBrush x:Key="ThumbnailBackgroundBrush" Color="{StaticResource ThumbnailBackgroundColor}" />
+    <SolidColorBrush x:Key="ScrollbarThumbBrush" Color="{StaticResource ScrollbarThumbColor}" />
+    <SolidColorBrush x:Key="ScrollbarThumbHoverBrush" Color="{StaticResource ScrollbarThumbHoverColor}" />
 
     <!-- ============ 系统颜色覆盖（让 WPF 默认控件适配主题） ============ -->
     <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}" Color="{StaticResource CardBackgroundColor}" />

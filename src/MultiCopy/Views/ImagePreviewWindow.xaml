@@ -24,7 +24,9 @@
             <DockPanel Grid.Row="0" Margin="12,8,8,2" Background="Transparent"
                        MouseLeftButtonDown="Caption_MouseLeftButtonDown">
                 <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="4"
-                        ToolTip="关闭（Esc / 空格）" Click="Close_Click">
+                        ToolTip="关闭（Esc / 空格）"
+                        AutomationProperties.Name="关闭图像预览"
+                        Click="Close_Click">
                     <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconClose}" Width="14" Height="14" />
                 </Button>
                 <TextBlock VerticalAlignment="Center" Text="预览（空格 开/关）"

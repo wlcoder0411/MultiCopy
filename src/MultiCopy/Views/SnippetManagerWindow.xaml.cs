@@ -159,7 +159,7 @@ public partial class SnippetManagerWindow : Window
     {
         if (!ConfirmDialog.Show(this, "删除片段",
                 entry.IsSecret ? "确定要删除该隐藏片段吗？此操作不可撤销。"
-                               : $"确定要删除片段「{entry.Title}」吗？此操作不可撤销。", "删除"))
+                               : $"确定要删除片段「{entry.Title}」吗？此操作不可撤销。", "删除", danger: true))
             return;
         _snippets.Remove(entry.Model.Id);
     }

@@ -20,7 +20,7 @@
         <!-- 主文案 -->
         <TextBlock Grid.Row="0" HorizontalAlignment="Center" TextAlignment="Center"
                    FontSize="{StaticResource FontSizeBody}" FontWeight="SemiBold"
-                   Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap"
+                   Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap"
                    Text="若工具好用，可随缘请作者喝杯水哦~" />
 
         <!-- 收款码 -->
