@@ -271,19 +271,28 @@ public sealed partial class MainViewModel : ObservableObject
         {
             case ClipboardTabKind.All:
             {
-                // 置顶区：有可见项才显示标题；其余内容按展示顺序平铺（不分区，避免页面过长）
-                var pinned = FilterItems(PinnedItems, keyword);
+                // 置顶区（全局置顶 + 组内置顶）：有可见项才显示标题；其余内容按展示顺序平铺（不分区，避免页面过长）。
+                // 组内置顶项只在这里出现一次：EnumerateNormalWithGroup 已跳过它们，不会重复成两行。
+                // 行上带上所属分组，汇总视图里才能标出"来自哪个分组"（取消置顶后会回到那里）
+                var pinned = EnumeratePinnedWithGroup()
+                    .Where(p => keyword == null || ItemMatches(p.Item, keyword))
+                    .ToList();
                 if (pinned.Count > 0)
                 {
                     Rows.Add(new ClipboardHeaderRow(ClipboardSectionKind.Pinned, null, "置顶"));
-                    foreach (var item in pinned)
-                        Rows.Add(new ClipboardItemRow(item, ClipboardSectionKind.Pinned, null));
+                    foreach (var (item, group) in pinned)
+                        Rows.Add(new ClipboardItemRow(item, ClipboardSectionKind.Pinned, group));
                 }
                 AddRows(EnumerateNormalWithGroup(), keyword);
                 break;
             }
             case ClipboardTabKind.Pinned:
-                AddRows(PinnedItems.Select(i => (i, (ClipboardGroup?)null)), keyword);
+                // 全局置顶 + 组内置顶（后者仍留在原分组里，这里是跨分组的汇总视图；行上带分组信息供标记）
+                foreach (var (item, group) in EnumeratePinnedWithGroup())
+                {
+                    if (keyword != null && !ItemMatches(item, keyword)) continue;
+                    Rows.Add(new ClipboardItemRow(item, ClipboardSectionKind.Pinned, group));
+                }
                 break;
 
             case ClipboardTabKind.Group:
@@ -314,19 +323,35 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedEntry = itemRows[Math.Clamp(previousItemIndex, 0, itemRows.Count - 1)];
     }
 
-    /// <summary>按展示顺序枚举普通项及其所属分组（未分组 → 各分组）。</summary>
+    /// <summary>
+    /// 按展示顺序枚举普通项及其所属分组（未分组 → 各分组的未置顶项）。
+    /// 组内置顶项不在此列：它们归置顶区，与 <see cref="ClipboardQueue.EnumeratePinnedItems"/> 合起来不重不漏。
+    /// </summary>
     private IEnumerable<(ClipboardItem Item, ClipboardGroup? Group)> EnumerateNormalWithGroup()
     {
         foreach (var item in UngroupedItems) yield return (item, null);
         foreach (var g in Groups)
             foreach (var item in g.Items)
-                yield return (item, g);
+                if (!item.IsPinned) yield return (item, g);
     }
 
-    /// <summary>按展示顺序枚举全部项（含置顶）及其所属分组。</summary>
-    private IEnumerable<(ClipboardItem Item, ClipboardGroup? Group)> EnumerateAllWithGroup()
+    /// <summary>
+    /// 按展示顺序枚举全部置顶项及其所属分组：全局置顶（Group=null）→ 组内置顶（Group=所在分组）。
+    /// 与 <see cref="ClipboardQueue.EnumeratePinnedItems"/> 同一顺序，只是多带了分组信息，
+    /// 让汇总视图能标出组内置顶项"来自哪个分组"（取消置顶后它会回到那里）。
+    /// </summary>
+    private IEnumerable<(ClipboardItem Item, ClipboardGroup? Group)> EnumeratePinnedWithGroup()
     {
         foreach (var item in PinnedItems) yield return (item, null);
+        foreach (var g in Groups)
+            foreach (var item in g.Items)
+                if (item.IsPinned) yield return (item, g);
+    }
+
+    /// <summary>按展示顺序枚举全部项（含置顶）及其所属分组：置顶 → 未分组 → 各分组普通项，与列表编号同一顺序。</summary>
+    private IEnumerable<(ClipboardItem Item, ClipboardGroup? Group)> EnumerateAllWithGroup()
+    {
+        foreach (var pair in EnumeratePinnedWithGroup()) yield return pair;
         foreach (var pair in EnumerateNormalWithGroup()) yield return pair;
     }
 
@@ -444,11 +469,6 @@ public sealed partial class MainViewModel : ObservableObject
         ClipboardTabKind.TypeLink => ("暂无链接内容", "复制 http(s) 链接后会出现在这里"),
         _ => ("暂无复制内容", "在任意应用按 Ctrl+C 收集；软件未运行时复制的内容，按 Ctrl+V 或点顶部收编按钮"),
     };
-
-    private static List<ClipboardItem> FilterItems(IEnumerable<ClipboardItem> source, string? keyword)
-        => keyword == null
-            ? source.ToList()
-            : source.Where(item => ItemMatches(item, keyword)).ToList();
 
     /// <summary>
     /// 条目是否包含关键字（部分匹配，不区分大小写）。
@@ -699,7 +719,11 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (g == null) return;
         var owner = Application.Current?.MainWindow;
-        var msg = $"删除分组 \"{g.Name}\"？\n组内 {g.Items.Count} 项将移至未分组，不会被删除。";
+        // 组内置顶项在删除分组后会改落到「置顶」（见 ClipboardQueue.RemoveGroup），提示语要说准去向
+        int pinnedCount = g.Items.Count(it => it.IsPinned);
+        var msg = pinnedCount == 0
+            ? $"删除分组 \"{g.Name}\"？\n组内 {g.Items.Count} 项将移至未分组，不会被删除。"
+            : $"删除分组 \"{g.Name}\"？\n组内 {g.Items.Count} 项不会被删除：{g.Items.Count - pinnedCount} 项移至未分组，{pinnedCount} 项已置顶的移至「置顶」。";
         if (!Views.ConfirmDialog.Show(owner, "确认删除分组", msg, "删除", danger: true))
             return;
         bool wasActive = g.Id == _state.ActiveGroupId;

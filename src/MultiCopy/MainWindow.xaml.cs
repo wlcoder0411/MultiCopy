@@ -112,6 +112,8 @@ public partial class MainWindow : Window
     private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (_vm == null) return;
+        // 用户确实在按键：顺带确认全局键盘钩子还活着（被系统摘钩后 Ctrl+V 会静默失效，见 EnsureAlive）
+        (Application.Current as App)?.KeyboardHook?.EnsureAlive();
 
         // Esc：先关提示浮层 / 预览窗，再清空搜索，最后隐藏窗口
         if (e.Key == Key.Escape)
@@ -558,8 +560,9 @@ public partial class MainWindow : Window
                 break;
 
             case CaptureStatus.QueueFull:
+            case CaptureStatus.ImageMemoryFull:
             case CaptureStatus.Suppressed:
-                break; // 「队列已满」气泡管线内已弹；去重抑制属正常行为，不打扰
+                break; // 「队列已满」「图片内存已达上限」气泡管线内已弹；去重抑制属正常行为，不打扰
         }
     }
 

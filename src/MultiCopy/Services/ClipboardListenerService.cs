@@ -21,6 +21,8 @@ internal enum CaptureStatus
     QueueFull,
     /// <summary>图片超过单边像素上限。</summary>
     TooLarge,
+    /// <summary>图片内存达到预算（管线内已触发「图片内存已达上限」气泡）。</summary>
+    ImageMemoryFull,
     /// <summary>剪贴板没有可采的内容。</summary>
     Empty,
 }
@@ -102,22 +104,31 @@ public sealed class ClipboardListenerService
                 return IntPtr.Zero;
             }
 
-            string? text = _clipboard.GetClipboardText();
-            if (!string.IsNullOrEmpty(text))
+            // 采集只影响这一次：万一读剪贴板 / 解码出意外，记日志后照常标记已处理，
+            // 别让异常冲进窗口过程（那是系统消息路径）
+            try
             {
-                CaptureText(text, GetForegroundAppTitle(), isAdoption: false);
-            }
-            else
-            {
-                // 图片采集分支：文本为空时尝试读取剪贴板图片
-                var img = _clipboard.GetClipboardImage();
-                if (img != null)
+                string? text = _clipboard.GetClipboardText();
+                if (!string.IsNullOrEmpty(text))
                 {
-                    string sourceApp = GetForegroundAppTitle();
-                    if (string.IsNullOrEmpty(sourceApp))
-                        sourceApp = $"截图 {DateTime.Now:yyyy-MM-dd HH:mm}";
-                    CaptureImage(img.Value.image, img.Value.width, img.Value.height, sourceApp, isAdoption: false);
+                    CaptureText(text, GetForegroundAppTitle(), isAdoption: false);
                 }
+                else
+                {
+                    // 图片采集分支：文本为空时尝试读取剪贴板图片
+                    var img = _clipboard.GetClipboardImage();
+                    if (img != null)
+                    {
+                        string sourceApp = GetForegroundAppTitle();
+                        if (string.IsNullOrEmpty(sourceApp))
+                            sourceApp = $"截图 {DateTime.Now:yyyy-MM-dd HH:mm}";
+                        CaptureImage(img.Value.image, img.Value.width, img.Value.height, sourceApp, isAdoption: false);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("处理剪贴板变化时出错（这一次的内容未被采集）", ex);
             }
             handled = true;
         }
@@ -133,8 +144,9 @@ public sealed class ClipboardListenerService
     /// <summary>
     /// 采集一段文本。回音抑制与 800ms 去重窗口仅作用于监听路径——
     /// 收编是用户显式动作，刚出队的内容要能一键找回，抑制它反而违背意图。
+    /// internal 而非 private：测试直接驱动采集管线（传入现成内容，不经剪贴板）。
     /// </summary>
-    private CaptureOutcome CaptureText(string text, string sourceApp, bool isAdoption)
+    internal CaptureOutcome CaptureText(string text, string sourceApp, bool isAdoption)
     {
         // 划词助手（豆包 / 夸克 / 千问等）读不到选区时降级走剪贴板：注入 Ctrl+C → 读取 → 还原。
         // 这两次写入都不是用户的复制动作——用户只是「选中」了文字。抑制窗口内一律不采集。
@@ -196,9 +208,9 @@ public sealed class ClipboardListenerService
     /// <summary>
     /// 采集一张图片。监听路径按「尺寸+哈希、1500ms 窗口」去重（截图工具可能对同一张图
     /// 多次触发）；收编路径按目标集合+置顶的哈希全量幂等。指纹两路共享更新，
-    /// 理由同 <see cref="CaptureText"/>。
+    /// 理由同 <see cref="CaptureText"/>。internal 而非 private：测试直接驱动采集管线。
     /// </summary>
-    private CaptureOutcome CaptureImage(BitmapSource image, int width, int height, string sourceApp, bool isAdoption)
+    internal CaptureOutcome CaptureImage(BitmapSource image, int width, int height, string sourceApp, bool isAdoption)
     {
         // 同 CaptureText：注入式复制窗口内的剪贴板变化不是用户的复制动作
         if (!isAdoption && _state.IsInInjectedCopyWindow(Environment.TickCount64))
@@ -225,9 +237,18 @@ public sealed class ClipboardListenerService
             return new CaptureOutcome(CaptureStatus.Suppressed);
         }
 
-        // 先更新去重指纹，再判断容量（与文本路径同理：满员时同一图片被应用
-        // 重复触发 WM_CLIPBOARDUPDATE 不反复弹「队列已满」气泡）。
+        // 先更新去重指纹，再判断容量 / 内存（与文本路径同理：满员时同一图片被应用
+        // 重复触发 WM_CLIPBOARDUPDATE 不反复弹气泡）。
         UpdateLastEnqueuedImage(item);
+
+        // 内存预算：图片以全尺寸像素常驻内存，只按条数限不住体积（默认 30 条若都是 4K 截图就是约 1GB）。
+        // 按"所有在内存中的图片"计算（置顶 / 分组里的同样占内存）；超出则不采集并提示，
+        // 不静默淘汰已复制的内容——悄悄弄丢用户刚复制的东西，比明说"放不下了"更糟。
+        if (_queue.ImagePixelBytes() + item.PixelBytes > _state.MaxImageMemoryBytes)
+        {
+            _state.NotifyImageMemoryFull();
+            return new CaptureOutcome(CaptureStatus.ImageMemoryFull);
+        }
 
         if (_queue.NormalCount >= _state.MaxQueueItems)
         {

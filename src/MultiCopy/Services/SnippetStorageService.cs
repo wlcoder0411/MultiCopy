@@ -1,4 +1,3 @@
-using System.IO;
 using System.Text.Json;
 using MultiCopy.Models;
 
@@ -6,17 +5,14 @@ namespace MultiCopy.Services;
 
 /// <summary>
 /// 片段库持久化服务：List&lt;Snippet&gt; 存储到 %APPDATA%\MultiCopy\snippets.json。
-/// 照搬 SettingsStorageService 的容错与原子写入策略：
-/// 文件不存在→空列表；损坏→删除重建返回空列表；保存用 .tmp + File.Replace 原子替换。
+/// 容错与原子写入交给 <see cref="JsonFileStore"/>：文件不存在→空列表；损坏→原文件隔离保留
+/// （绝不删除）并返回空列表；保存用 .tmp + File.Replace 原子替换。
 /// 注意：按用户决定，片段文件明文存储（与 pinned.json 一致），README 提示不要存敏感内容。
 /// </summary>
 public static class SnippetStorageService
 {
-    private static readonly string AppDataDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "MultiCopy");
-
-    private static readonly string FilePath = Path.Combine(AppDataDir, "snippets.json");
+    // 路径统一来自 AppPaths（测试可把数据目录指到临时目录，不碰用户真实数据）
+    private static string FilePath => AppPaths.SnippetsFile;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -38,7 +34,7 @@ public static class SnippetStorageService
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[SnippetStorage] 归一化失败，返回空列表: {ex.Message}");
+            AppLog.Error("片段库归一化失败，本次按空列表启动", ex);
             return new List<Snippet>();
         }
     }

@@ -315,6 +315,15 @@
                         </TextBlock>
 
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- 组内置顶标记：在「置顶」标签 / 「全部」置顶区这类汇总视图里标出它属于哪个分组 -->
+                            <Border Background="{DynamicResource PinBackgroundBrush}" CornerRadius="4" Padding="5,1"
+                                    Margin="0,0,6,0" VerticalAlignment="Center"
+                                    ToolTip="置顶于该分组：取消置顶后会回到这个分组的末尾"
+                                    Visibility="{Binding ShowGroupTag, Converter={StaticResource Bool2Vis}}">
+                                <TextBlock Text="{Binding Group.Name}" FontSize="11" MaxWidth="72"
+                                           Foreground="{DynamicResource PinBrush}"
+                                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                            </Border>
                             <!-- RelativeTime 在刚复制时为空串（不显示时间），满 1 分钟后显示相对时间 -->
                             <TextBlock Text="{Binding Item.RelativeTime}"
                                        FontSize="{StaticResource FontSizeCaption}"
@@ -450,6 +459,15 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- 组内置顶标记：在「置顶」标签 / 「全部」置顶区这类汇总视图里标出它属于哪个分组 -->
+                            <Border Background="{DynamicResource PinBackgroundBrush}" CornerRadius="4" Padding="5,1"
+                                    Margin="0,0,6,0" VerticalAlignment="Center"
+                                    ToolTip="置顶于该分组：取消置顶后会回到这个分组的末尾"
+                                    Visibility="{Binding ShowGroupTag, Converter={StaticResource Bool2Vis}}">
+                                <TextBlock Text="{Binding Group.Name}" FontSize="11" MaxWidth="72"
+                                           Foreground="{DynamicResource PinBrush}"
+                                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                            </Border>
                             <!-- RelativeTime 在刚复制时为空串（不显示时间），满 1 分钟后显示相对时间 -->
                             <TextBlock Text="{Binding Item.RelativeTime}"
                                        FontSize="{StaticResource FontSizeCaption}"

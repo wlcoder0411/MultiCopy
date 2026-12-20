@@ -32,6 +32,10 @@ public abstract partial class ClipboardItem : ObservableObject
     /// <summary>入队时间。</summary>
     public DateTime CreatedAt { get; }
 
+    /// <summary>
+    /// 是否置顶。全局置顶项（在 PinnedItems 中）与组内置顶项（留在原分组、排在组首）都为 true；
+    /// 置顶分组里的项靠分组自身的 IsPinned 表达整组置顶，这个字段保持 false。
+    /// </summary>
     [ObservableProperty]
     private bool _isPinned;
 
@@ -119,6 +123,9 @@ public sealed partial class ImageClipboardItem : ClipboardItem
 
     /// <summary>图片高度（像素）。</summary>
     public int Height { get; }
+
+    /// <summary>位图占用的像素字节数（宽 × 高 × 每像素字节）。图片内存预算按它统计。</summary>
+    public long PixelBytes => (long)Width * Height * ((Image.Format.BitsPerPixel + 7) / 8);
 
     /// <summary>像素哈希，用于去重和编码缓存键。首次访问时计算。</summary>
     public string ImageHash => _imageHash ??= ComputeHash(Image);

@@ -58,6 +58,7 @@ public sealed class TrayIconService : IDisposable
         _state.ModeChanged += OnModeChanged;
         _state.MonitoringChanged += OnMonitoringChanged;
         _state.QueueFullNotification += OnQueueFull;
+        _state.ImageMemoryFullNotification += OnImageMemoryFull;
         _state.KeepMonitoringWhileHiddenChanged += OnKeepMonitoringChanged;
         // 窗口显隐会改变 tooltip 的"后台采集中"前缀，需一并刷新
         _window.IsVisibleChanged += OnWindowVisibleChangedForToolTip;
@@ -199,6 +200,14 @@ public sealed class TrayIconService : IDisposable
     private void OnQueueFull(object? sender, EventArgs e)
     {
         _tray?.ShowBalloonTip("MultiCopy", "队列已满，请先清理后再复制", BalloonIcon.Info);
+    }
+
+    /// <summary>图片内存达到预算：气泡说明原因与出路（粘贴或清理图片后自动恢复采集）。</summary>
+    private void OnImageMemoryFull(object? sender, EventArgs e)
+    {
+        _tray?.ShowBalloonTip("MultiCopy",
+            $"图片占用内存已达上限（{_state.MaxImageMemoryBytes / (1024 * 1024)} MB），暂不采集新图片；粘贴或清理图片后恢复",
+            BalloonIcon.Info);
     }
 
     /// <summary>上次"粘贴目标未就绪"气泡的时间（Tick64），用于 5 秒节流防止连点刷屏。</summary>
@@ -404,6 +413,7 @@ public sealed class TrayIconService : IDisposable
         _state.ModeChanged -= OnModeChanged;
         _state.MonitoringChanged -= OnMonitoringChanged;
         _state.QueueFullNotification -= OnQueueFull;
+        _state.ImageMemoryFullNotification -= OnImageMemoryFull;
         _state.KeepMonitoringWhileHiddenChanged -= OnKeepMonitoringChanged;
         _window.IsVisibleChanged -= OnWindowVisibleChangedForToolTip;
         _queue.Changed -= OnQueueChangedForToolTip;

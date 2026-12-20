@@ -27,6 +27,12 @@ public sealed class HotkeyService : IDisposable
     /// <summary>片段速取热键触发（App 订阅 → 打开片段速取窗）。</summary>
     public event EventHandler? SnippetHotkeyTriggered;
 
+    /// <summary>
+    /// 任一全局热键被按下（先于具体热键的派发）。订阅方借它做"用户确实刚按了键"时刻的自检，
+    /// 例如键盘钩子的存活检查：热键能触发说明按键已经发生，钩子若还活着必然已经看到它们。
+    /// </summary>
+    internal event EventHandler? HotkeyFired;
+
     /// <summary>当前生效设置（供设置对话框初始化显示）。</summary>
     public SettingsStorageService.SettingsDto CurrentSettings => _settings;
 
@@ -159,11 +165,13 @@ public sealed class HotkeyService : IDisposable
         {
             if (wParam == (IntPtr)HotkeyId)
             {
+                HotkeyFired?.Invoke(this, EventArgs.Empty);
                 OnHotkeyTriggered();
                 handled = true;
             }
             else if (wParam == (IntPtr)SnippetHotkeyId)
             {
+                HotkeyFired?.Invoke(this, EventArgs.Empty);
                 SnippetHotkeyTriggered?.Invoke(this, EventArgs.Empty);
                 handled = true;
             }

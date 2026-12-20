@@ -2,4 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/MultiCopy/MultiCopy.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MultiCopy.Tests/MultiCopy.Tests.csproj" />
+  </Folder>
 </Solution>

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 
@@ -63,7 +62,7 @@ internal static class JsonFileStore
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[JsonFileStore] 写入失败 {Path.GetFileName(path)}: {ex.Message}");
+            AppLog.Error($"写入失败 {Path.GetFileName(path)}", ex);
             // 写入失败时别留下半截 .tmp，免得下次启动把它当成「更新的完整内容」
             try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { /* 忽略 */ }
             return false;
@@ -120,7 +119,7 @@ internal static class JsonFileStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Debug.WriteLine($"[JsonFileStore] 暂时读不出 {Path.GetFileName(path)}: {ex.Message}");
+            AppLog.Warn($"暂时读不出 {Path.GetFileName(path)}，原样保留待下次重试", ex);
             return ReadOutcome.Unreadable;
         }
 
@@ -143,7 +142,9 @@ internal static class JsonFileStore
         // 仍然排除 OutOfMemoryException：那是进程资源问题，不是这份文件坏了，隔离它无济于事。
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Debug.WriteLine($"[JsonFileStore] 内容损坏 {Path.GetFileName(path)} ({ex.GetType().Name}): {ex.Message}");
+            // 只记异常类型与消息、不带堆栈：损坏是预期内的数据问题，堆栈没有诊断价值。
+            // System.Text.Json 的消息里只有位置与属性名，不含条目内容
+            AppLog.Warn($"内容损坏 {Path.GetFileName(path)}（{ex.GetType().Name}: {ex.Message}）");
             value = default;
             rawJson = null;
             return ReadOutcome.Corrupt;
@@ -164,7 +165,7 @@ internal static class JsonFileStore
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[JsonFileStore] 扶正失败，保留 {Path.GetFileName(adopted)}: {ex.Message}");
+            AppLog.Error($"扶正失败，已保留 {Path.GetFileName(adopted)}", ex);
             return false;
         }
     }
@@ -186,7 +187,7 @@ internal static class JsonFileStore
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[JsonFileStore] 枚举残留备份失败: {ex.Message}");
+            AppLog.Warn($"枚举残留备份失败: {ex.Message}");
             yield break;
         }
 
@@ -198,7 +199,7 @@ internal static class JsonFileStore
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[JsonFileStore] 备份排序失败，按枚举顺序: {ex.Message}");
+            AppLog.Warn($"备份排序失败，按枚举顺序: {ex.Message}");
         }
 
         foreach (var f in ordered) yield return f;
@@ -230,11 +231,12 @@ internal static class JsonFileStore
         {
             string target = path + ".corrupt-" + DateTime.Now.ToString("yyyyMMddHHmmss");
             File.Move(path, target, overwrite: true);
-            Debug.WriteLine($"[JsonFileStore] 已隔离损坏文件 → {Path.GetFileName(target)}");
+            // 用户数据出了问题是必须留痕的事件：隔离意味着这次启动丢了一批置顶 / 分组，要能回头查
+            AppLog.Warn($"已隔离损坏文件 → {Path.GetFileName(target)}（原文件保留，未删除）");
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[JsonFileStore] 隔离损坏文件失败: {ex.Message}");
+            AppLog.Error($"隔离损坏文件失败 {Path.GetFileName(path)}: {ex.Message}");
         }
     }
 }

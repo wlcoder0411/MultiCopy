@@ -1,4 +1,5 @@
 using System.Text;
+using System.Reflection;
 using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
@@ -36,6 +37,25 @@ public partial class App : Application
 
     public bool ForceExit { get; set; }
 
+    /// <summary>
+    /// 启动流程（OnStartup）是否已走完。崩溃兜底据此决定"撑住继续跑"还是"干脆退出"（见 CrashGuard）。
+    /// 写入只应由 OnStartup 完成（测试会直接置位来验证兜底行为）。
+    /// </summary>
+    public bool StartupCompleted { get; internal set; }
+
+    /// <summary>用于日志的版本标识：优先取 InformationalVersion（发布构建带提交哈希）。</summary>
+    private static string ProductVersion =>
+        typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? typeof(App).Assembly.GetName().Version?.ToString()
+        ?? "?";
+
+    public App()
+    {
+        // 越早越好：OnStartup 是经 Dispatcher 调度的，其中的异常会走到这里注册的处理器；
+        // 装在 OnStartup 开头都嫌晚——那里自己就可能抛。
+        CrashGuard.Install(Dispatcher);
+    }
+
     /// <summary>上次保存时置顶项的指纹，用于跳过未变化的冗余写盘。</summary>
     private string _lastPinnedFingerprint = string.Empty;
 
@@ -56,6 +76,7 @@ public partial class App : Application
         _mutexOwned = true;
 
         base.OnStartup(e);
+        AppLog.Info($"启动 v{ProductVersion}（数据目录 {AppPaths.DataDir}）");
 
         // 注册窗口标题栏主题钩子：必须在创建任何窗口之前（覆盖主窗口与所有对话框）
         ThemeService.InitializeWindowTheming();
@@ -128,6 +149,9 @@ public partial class App : Application
         window.ApplyPersistedWindowState(settings);
         // HotkeyService 必须在 TrayIconService 之前创建（TrayIconService 构造需要它）
         HotkeyService = new HotkeyService(window, settings);
+        // 钩子自检挂在"用户确实刚按了键"的时刻：热键能触发，说明按键已经发生，
+        // 钩子若还活着必然已经看到它们（见 KeyboardHookService.EnsureAlive）
+        HotkeyService.HotkeyFired += (_, _) => KeyboardHook?.EnsureAlive();
         // 片段速取热键：呼出速取窗（独立于主窗口显隐）。
         // WM_HOTKEY 在消息钩子上下文里到达，此处若同步创建/关闭窗口可能与焦点切换、
         // IME(TSF) 分离竞争造成死锁，整体延迟到 Background 优先级处理。
@@ -153,6 +177,7 @@ public partial class App : Application
         {
             window.Show();
         }
+        StartupCompleted = true;
     }
 
     /// <summary>是否有一次延迟写盘在排队（合并连续变化，避免钩子回调内重复排队）。</summary>
@@ -238,7 +263,7 @@ public partial class App : Application
             // 否则脏标记会永久滞留（指纹已前移，后续变化不再被判脏）。
             _persistScheduled = false;
             PersistPendingNow();
-            System.Diagnostics.Debug.WriteLine($"[Persist] 排程失败，改为同步写盘: {ex.Message}");
+            AppLog.Error("延迟写盘排程失败，已改为同步写盘", ex);
         }
     }
 
@@ -311,7 +336,7 @@ public partial class App : Application
 
     /// <summary>
     /// 构建分组列表轻量指纹：分组数 + 各分组元数据签名（Id/IsPinned/IsExpanded/PinnedAt/CreatedAt）
-    /// + 组内项签名（同 BuildPinnedFingerprint 的项签名规则）。
+    /// + 组内项签名（项签名 + 组内置顶标记 IsPinned）。
     /// 用于检测分组列表是否真正变化，避免置顶项或普通队列操作触发冗余磁盘写入。
     /// </summary>
     private static string BuildGroupsFingerprint(IEnumerable<ClipboardGroup> groups)
@@ -331,13 +356,15 @@ public partial class App : Application
             int in_ = 0;
             foreach (var it in g.Items)
             {
+                // 签名带上 IsPinned：组内置顶是"原地置顶"，条目已在组首时置顶/取消置顶都不改变顺序、
+                // 只翻标记——不带标记的话这次变化会被判成"没变"而不落盘，重启后置顶丢失。
                 switch (it)
                 {
                     case TextClipboardItem text:
-                        sb.Append("text:").Append(text.Text.Length).Append('|').Append(it.CreatedAt.Ticks).Append(';');
+                        sb.Append("text:").Append(text.Text.Length).Append('|').Append(it.CreatedAt.Ticks).Append('|').Append(it.IsPinned).Append(';');
                         break;
                     case ImageClipboardItem img:
-                        sb.Append("image:").Append(img.ComputedHashOrEmpty).Append('|').Append(it.CreatedAt.Ticks).Append(';');
+                        sb.Append("image:").Append(img.ComputedHashOrEmpty).Append('|').Append(it.CreatedAt.Ticks).Append('|').Append(it.IsPinned).Append(';');
                         break;
                 }
                 in_++;
@@ -398,7 +425,7 @@ public partial class App : Application
                 try { _ = img.ImageHash; }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"[Warm] 哈希预热失败: {ex.Message}");
+                    AppLog.Warn("图片哈希预热失败（粘贴该图时会在钩子路径上首次计算）: " + ex.Message);
                 }
             }
         });
@@ -415,6 +442,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // Queue 为 null 说明本次是「已有实例运行」的二次启动（见 OnStartup），没接管过任何东西
+        AppLog.Info(Queue != null ? "退出" : "二次启动：已有实例在运行，本进程直接退出");
         // 兜底保存置顶项与分组（虽然 Changed 事件已即时保存，但 OnExit 再保一次防漏）
         // Queue 为 null 说明本次是「已有实例运行」的二次启动：OnStartup 早退，从未加载过
         // 任何配置。此时绝不能回写——AppState 里的都是默认值，会覆盖运行中实例的磁盘数据。
@@ -422,6 +451,9 @@ public partial class App : Application
         {
             ClipboardStorageService.SavePinned(Queue.PinnedItems);
             ClipboardStorageService.SaveGroups(Queue.Groups);
+            // 图片文件是后台写的（见 ClipboardStorageService.EnqueueImageWrite）：
+            // 退出前等它们落盘，否则索引已写、文件却可能还没写完
+            ClipboardStorageService.FlushPendingImages();
             Queue.Changed -= OnQueueChangedForPersistence;
             Queue.Changed -= OnQueueChangedForImagePrefetch;
             // 序号当前值：最后一次回写机会（进程被强杀时仍会丢失，这是钩子内不能写盘的代价）

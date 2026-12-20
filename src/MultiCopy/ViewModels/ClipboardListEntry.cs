@@ -58,7 +58,7 @@ public sealed class ClipboardItemRow : ClipboardListEntry
     /// <summary>是否属于置顶分组（组内项使用置顶视觉与双击保留语义）。</summary>
     public bool IsInPinnedGroup => Kind == ClipboardSectionKind.Group && Group?.IsPinned == true;
 
-    /// <summary>是否使用置顶视觉（全局置顶或置顶分组内）。</summary>
+    /// <summary>是否使用置顶视觉（全局置顶、组内置顶或置顶分组内）。</summary>
     public bool IsPinnedContext => Item.IsPinned || IsInPinnedGroup;
 
     /// <summary>可置顶（普通项：未置顶且不在置顶分组）。</summary>
@@ -75,4 +75,11 @@ public sealed class ClipboardItemRow : ClipboardListEntry
 
     /// <summary>可存入片段库（仅文本项；置顶项也允许）。</summary>
     public bool CanSaveSnippet => Item is TextClipboardItem;
+
+    /// <summary>
+    /// 是否显示"来自分组"标记：仅组内置顶项在汇总视图（「置顶」标签、「全部」的置顶区）里显示。
+    /// 在那里它和全局置顶长得一样，但取消置顶后会回到自己的分组——不标出来，用户会以为条目"不见了"。
+    /// 在它自己分组的标签里不显示（那里的每一行都属于该分组）。
+    /// </summary>
+    public bool ShowGroupTag => Item.IsPinned && Kind != ClipboardSectionKind.Group && Group != null;
 }

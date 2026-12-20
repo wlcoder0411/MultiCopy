@@ -18,6 +18,10 @@ namespace MultiCopy.Services;
 /// 唯一差异：图片项的 <c>hash</c> 字段现在可能是空串——哈希改为惰性计算后，
 /// 保存索引时用非强制访问器取值以避免为填一个字段去算全图 SHA256。该字段本项目从不读取。
 ///
+/// 组内置顶（条目留在原分组、排在组首）的状态随分组条目落盘：条目的 <c>isPinned</c> 为 true 时写出，
+/// 为 false 时不写出（没有组内置顶的 groups.json 与旧版格式完全一致）；旧版文件没有该字段，按未置顶加载。
+/// <c>pinned.json</c> 里的条目按定义全部置顶，不写这个字段。
+///
 /// 设计原理：
 /// - 置顶项与分组是"用户偏好数据"（高频复用内容），应跨会话存活；普通队列项是临时数据，不持久化。
 /// - 多态 ItemDto：文本项存 Text，图片项存 ImageFile/Width/Height/Hash。
@@ -30,16 +34,13 @@ namespace MultiCopy.Services;
 /// </summary>
 public static class ClipboardStorageService
 {
-    private static readonly string AppDataDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "MultiCopy");
+    // 路径统一来自 AppPaths（测试可把数据目录指到临时目录，不碰用户真实数据）
+    private static string PinnedFilePath => AppPaths.PinnedFile;
 
-    private static readonly string PinnedFilePath = Path.Combine(AppDataDir, "pinned.json");
-
-    private static readonly string GroupsFilePath = Path.Combine(AppDataDir, "groups.json");
+    private static string GroupsFilePath => AppPaths.GroupsFile;
 
     /// <summary>图片文件目录：%APPDATA%\MultiCopy\images\（置顶与分组共享）。</summary>
-    private static readonly string ImagesDir = Path.Combine(AppDataDir, "images");
+    private static string ImagesDir => AppPaths.ImagesDir;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -70,7 +71,7 @@ public static class ClipboardStorageService
         catch (Exception ex)
         {
             // 条目映射中途失败：保留已成功解析的部分，绝不因个别坏数据丢弃整份索引
-            System.Diagnostics.Debug.WriteLine($"[Storage] 置顶条目解析中断，返回已解析部分: {ex.Message}");
+            AppLog.Warn("置顶条目解析中断，已返回解析成功的部分: " + ex.Message);
             return items;
         }
     }
@@ -80,7 +81,7 @@ public static class ClipboardStorageService
     {
         try
         {
-            Directory.CreateDirectory(AppDataDir);
+            Directory.CreateDirectory(AppPaths.DataDir);
             Directory.CreateDirectory(ImagesDir);
 
             var dtos = new List<ItemDto>();
@@ -95,7 +96,7 @@ public static class ClipboardStorageService
         catch (Exception ex)
         {
             // 保存失败不阻塞主流程（置顶操作仍生效，只是本次没持久化）
-            System.Diagnostics.Debug.WriteLine($"[Storage] 置顶保存失败: {ex.Message}");
+            AppLog.Error("置顶保存失败（本次改动未落盘）", ex);
         }
     }
 
@@ -124,7 +125,10 @@ public static class ClipboardStorageService
                 foreach (var itemDto in gDto.Items)
                 {
                     var item = ReadItem(itemDto);
-                    if (item != null) g.Items.Add(item);
+                    if (item == null) continue;
+                    // 组内置顶是"原地置顶"：条目留在分组里，置顶状态必须随条目一起还原
+                    item.IsPinned = itemDto.IsPinned;
+                    g.Items.Add(item);
                 }
 
                 groups.Add(g);
@@ -133,7 +137,7 @@ public static class ClipboardStorageService
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[Storage] 分组条目解析中断，返回已解析部分: {ex.Message}");
+            AppLog.Warn("分组条目解析中断，已返回解析成功的部分: " + ex.Message);
             return groups;
         }
     }
@@ -143,7 +147,7 @@ public static class ClipboardStorageService
     {
         try
         {
-            Directory.CreateDirectory(AppDataDir);
+            Directory.CreateDirectory(AppPaths.DataDir);
             Directory.CreateDirectory(ImagesDir);
 
             var dtos = new List<GroupDto>();
@@ -163,7 +167,11 @@ public static class ClipboardStorageService
                 foreach (var item in g.Items)
                 {
                     var dto = ToDto(item);
-                    if (dto != null) gDto.Items.Add(dto);
+                    if (dto == null) continue;
+                    // 组内置顶状态随条目落盘。ToDto 不带这个字段：pinned.json 里的条目按定义全部置顶，
+                    // 它只对分组条目有意义。false 不写出，没有组内置顶的 groups.json 格式保持不变。
+                    dto.IsPinned = item.IsPinned;
+                    gDto.Items.Add(dto);
                 }
 
                 dtos.Add(gDto);
@@ -173,7 +181,7 @@ public static class ClipboardStorageService
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[Storage] 分组保存失败: {ex.Message}");
+            AppLog.Error("分组保存失败（本次改动未落盘）", ex);
         }
     }
 
@@ -235,7 +243,8 @@ public static class ClipboardStorageService
             case ImageClipboardItem imgItem:
                 string imgFileName = $"{imgItem.Id}.png";
                 string imgPath = Path.Combine(ImagesDir, imgFileName);
-                if (!File.Exists(imgPath)) SaveImageToFile(imgItem.Image, imgPath);
+                // 文件不存在就排队到后台写；索引引用的文件名是确定的，不必等文件写完（见 EnqueueImageWrite）
+                if (!File.Exists(imgPath)) EnqueueImageWrite(imgItem, imgPath);
                 return new ImageItemDto
                 {
                     Id = imgItem.Id,
@@ -269,16 +278,73 @@ public static class ClipboardStorageService
         catch { return null; }
     }
 
-    /// <summary>将图片以 PNG 格式原子写入文件（.tmp + File.Replace）。</summary>
+    // ---------- 图片文件：后台写入 ----------
+    //
+    // PNG 编码是 O(W×H) 的重活（4096² 约 160ms），而保存索引发生在界面线程上（写盘虽然被延迟到
+    // 钩子返回之后，但仍在界面线程）。以前这里是同步编码：往分组里复制 / 置顶一张大图，界面会跟着卡一下。
+    // 现在索引照常立刻写（只是文本），图片文件交给线程池写。
+    // 代价是"索引已写、文件未落盘"之间多了一个很短的窗口：进程在这个窗口里被强杀，下次启动会因
+    // 文件缺失而跳过这一条（见 ReadItem）。正常退出会先等写完（见 FlushPendingImages）。
+
+    private static readonly object ImageWriteGate = new();
+    private static readonly HashSet<string> PendingImageWrites = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>排队在后台写图片文件；同一路径已有写入在排队 / 进行中时不重复排队。</summary>
+    private static void EnqueueImageWrite(ImageClipboardItem item, string path)
+    {
+        lock (ImageWriteGate)
+        {
+            if (!PendingImageWrites.Add(path)) return;
+        }
+
+        var image = item.Image; // 已 Freeze，可跨线程使用
+        Task.Run(() =>
+        {
+            try
+            {
+                SaveImageToFile(image, path);
+            }
+            catch (Exception ex)
+            {
+                // 写失败的后果：索引已引用该文件，下次启动这一条会被跳过。必须留痕
+                AppLog.Error($"图片文件写入失败 {Path.GetFileName(path)}", ex);
+            }
+            finally
+            {
+                lock (ImageWriteGate)
+                {
+                    PendingImageWrites.Remove(path);
+                    Monitor.PulseAll(ImageWriteGate);
+                }
+            }
+        });
+    }
+
+    /// <summary>
+    /// 等所有排队中的图片文件写完（正常退出时调用），带上限以免卡住退出流程。返回是否全部写完。
+    /// </summary>
+    internal static bool FlushPendingImages(int timeoutMs = 5000)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        lock (ImageWriteGate)
+        {
+            while (PendingImageWrites.Count > 0)
+            {
+                int remaining = timeoutMs - (int)sw.ElapsedMilliseconds;
+                if (remaining <= 0 || !Monitor.Wait(ImageWriteGate, remaining)) break;
+            }
+            return PendingImageWrites.Count == 0;
+        }
+    }
+
+    /// <summary>把图片编码为 PNG 并原子写入文件（.tmp + File.Replace / File.Move）。可在后台线程调用。</summary>
     private static void SaveImageToFile(BitmapSource image, string path)
     {
-        var enc = new PngBitmapEncoder();
-        enc.Frames.Add(BitmapFrame.Create(image));
+        byte[]? png = ImageEncoding.EncodePng(image);
+        if (png == null) throw new InvalidOperationException("PNG 编码失败");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string tmp = path + ".tmp";
-        using (var fs = File.Create(tmp))
-        {
-            enc.Save(fs);
-        }
+        File.WriteAllBytes(tmp, png);
         if (File.Exists(path)) File.Replace(tmp, path, null);
         else File.Move(tmp, path);
     }
@@ -297,19 +363,20 @@ public static class ClipboardStorageService
     {
         try
         {
-            if (!Directory.Exists(AppDataDir)) return false;
-            return Directory.EnumerateFiles(AppDataDir, Path.GetFileName(PinnedFilePath) + "*.corrupt-*").Any()
-                || Directory.EnumerateFiles(AppDataDir, Path.GetFileName(GroupsFilePath) + "*.corrupt-*").Any();
+            if (!Directory.Exists(AppPaths.DataDir)) return false;
+            return Directory.EnumerateFiles(AppPaths.DataDir, Path.GetFileName(PinnedFilePath) + "*.corrupt-*").Any()
+                || Directory.EnumerateFiles(AppPaths.DataDir, Path.GetFileName(GroupsFilePath) + "*.corrupt-*").Any();
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[Storage] 检查隔离索引失败，按存在处理: {ex.Message}");
+            AppLog.Warn("检查隔离索引失败，按存在处理（本次启动不清理孤儿图片）: " + ex.Message);
             return true;
         }
     }
 
     /// <summary>
-    /// 清理孤儿图片文件：删除 images 目录下不在 usedImageFiles 中的 *.png。
+    /// 清理孤儿图片文件：删除 images 目录下不在 usedImageFiles 中的 *.png，
+    /// 以及被中断的写入残留（*.png.tmp——永远不可能是完整内容）。
     /// 供 App.OnStartup 统一调用（联合置顶 + 分组的图片引用，避免互相误删）。
     /// </summary>
     internal static void CleanupOrphanImages(HashSet<string> usedImageFiles)
@@ -317,6 +384,10 @@ public static class ClipboardStorageService
         try
         {
             if (!Directory.Exists(ImagesDir)) return;
+            foreach (var file in Directory.EnumerateFiles(ImagesDir, "*.png.tmp"))
+            {
+                try { File.Delete(file); } catch { /* 忽略单个文件删除失败 */ }
+            }
             foreach (var file in Directory.EnumerateFiles(ImagesDir, "*.png"))
             {
                 string name = Path.GetFileName(file);
@@ -351,6 +422,9 @@ public static class ClipboardStorageService
         public string? Id { get; set; }
         public string? SourceApp { get; set; }
         public DateTime CreatedAt { get; set; }
+        /// <summary>组内置顶标记（仅分组条目使用）。false 时不写出，保持旧版文件格式不变。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsPinned { get; set; }
     }
 
     private sealed class TextItemDto : ItemDto

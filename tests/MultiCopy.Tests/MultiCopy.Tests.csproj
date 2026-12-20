@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    逻辑层回归测试（xUnit）。不启动应用、不注入键鼠、不触碰用户的真实数据目录：
+    直接驱动 ClipboardQueue / MainViewModel / 存储服务等真实类型，
+    需要落盘的用例把数据目录指到一次性临时目录（TestSupport.TempDataDir）。
+    运行：dotnet test tests\MultiCopy.Tests\MultiCopy.Tests.csproj
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <LangVersion>15.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NuGetAudit>false</NuGetAudit>
+    <RootNamespace>MultiCopy.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.2" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MultiCopy\MultiCopy.csproj" />
+  </ItemGroup>
+
+</Project>

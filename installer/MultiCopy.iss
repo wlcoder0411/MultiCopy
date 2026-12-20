@@ -20,8 +20,8 @@ AppName=MultiCopy
 AppVersion={#AppVersion}
 AppVerName=MultiCopy {#AppVersion}
 AppPublisher=MultiCopy
-AppPublisherURL=https://github.com/multicopy
-AppSupportURL=https://github.com/multicopy
+AppPublisherURL=https://github.com/wlcoder0411/MultiCopy
+AppSupportURL=https://github.com/wlcoder0411/MultiCopy
 VersionInfoVersion={#AppVersion}.0
 VersionInfoProductVersion={#AppVersion}.0
 

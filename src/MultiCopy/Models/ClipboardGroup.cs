@@ -6,6 +6,8 @@ namespace MultiCopy.Models;
 /// <summary>
 /// 一个内容分组（QQ 风格）。承载 Normal 项；置顶分组（IsPinned=true）内的项享有置顶语义
 /// （双击粘贴并保留、不参与自动出队、跨会话保留），但仍归属本分组（不移到全局 PinnedItems）。
+/// 组内还可以有逐项置顶的项（Item.IsPinned=true，见 ClipboardQueue.Pin）：原地留在本组、
+/// 排在组首，不参与自动出队，同时出现在全局「置顶」视图里。
 /// 默认状态不创建任何分组，所有项在 ClipboardQueue.UngroupedItems 中扁平展示。
 /// </summary>
 public sealed partial class ClipboardGroup : ObservableObject

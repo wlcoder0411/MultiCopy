@@ -6,7 +6,15 @@ namespace MultiCopy.Models;
 /// 剪贴板队列。支持内容分组（QQ 风格）：
 /// - UngroupedItems：未分组普通项（默认状态全部落此，UI 扁平渲染）。
 /// - Groups：用户创建的分组列表，每个分组含自己的 Items。
-/// - PinnedItems：置顶集合（不归属任何分组，不参与自动出队）。
+/// - PinnedItems：全局置顶集合（不归属任何分组，不参与自动出队）。
+/// 置顶有两种落点，语义一致（不参与自动出队、双击粘贴后保留、跨会话保留）：
+/// - 未分组的项置顶 → 移入 PinnedItems；
+/// - 分组内的项置顶 → **留在原分组**（IsPinned=true，排到组首），不从分组移走——
+///   用户在分组里置顶的内容，在本组标签里仍要能看到；它同时出现在「置顶」标签
+///   与「全部」的置顶区（见 <see cref="EnumeratePinnedItems"/>）。
+/// 不变量：IsPinned=true 的项只存在于 PinnedItems 或分组的 Items 中，UngroupedItems 里不会有；
+/// 普通分组里置顶项恒排在组首（连续的置顶块）。置顶分组里的项靠分组自身的 IsPinned 表达
+/// 整组置顶，个别项也可以再带 IsPinned（先单项置顶、后整组置顶）。
 /// 出队（Peek/Dequeue）范围由 activeGroupId 参数决定：
 /// 选中分组时仅该分组内 FIFO；未选中（null）时按界面展示顺序（未分组 → 各分组）取第一条，
 /// 与列表左侧编号严格一致。全部访问在 UI 线程，故直接使用 ObservableCollection 兼做逻辑与绑定。
@@ -19,7 +27,7 @@ public sealed class ClipboardQueue
     /// <summary>用户创建的分组列表。</summary>
     public ObservableCollection<ClipboardGroup> Groups { get; } = new();
 
-    /// <summary>置顶集合（不参与自动出队，双击粘贴后保留）。不归属任何分组。</summary>
+    /// <summary>全局置顶集合（不参与自动出队，双击粘贴后保留）。不归属任何分组；分组内置顶的项不在此列。</summary>
     public ObservableCollection<ClipboardItem> PinnedItems { get; } = new();
 
     public bool HasNormal => UngroupedItems.Count > 0 || AnyGroupHasItems();
@@ -28,7 +36,7 @@ public sealed class ClipboardQueue
 
     public bool IsEmpty => !HasNormal && PinnedItems.Count == 0;
 
-    /// <summary>普通项数量（不含置顶分组内的项，用于容量上限检查）。</summary>
+    /// <summary>普通项数量（不含全局置顶、组内置顶与置顶分组内的项，用于容量上限检查）。</summary>
     public int NormalCount => UngroupedItems.Count + SumNonPinnedGroupItems();
 
     /// <summary>队列内容变化时触发（用于重建列表行、刷新状态与空状态提示）。</summary>
@@ -43,12 +51,28 @@ public sealed class ClipboardQueue
         return false;
     }
 
-    /// <summary>非置顶分组内的项数总和（置顶分组内的项不占用容量上限）。</summary>
+    /// <summary>非置顶分组内的未置顶项数总和（置顶分组内的项与组内置顶项都不占用容量上限）。</summary>
     private int SumNonPinnedGroupItems()
     {
         int sum = 0;
         foreach (var g in Groups)
-            if (!g.IsPinned) sum += g.Items.Count;
+        {
+            if (g.IsPinned) continue;
+            foreach (var it in g.Items)
+                if (!it.IsPinned) sum++;
+        }
+        return sum;
+    }
+
+    /// <summary>
+    /// 所有在内存中的图片的像素字节总量（全局置顶 + 组内置顶 + 未分组 + 各分组）。
+    /// 图片以全尺寸像素常驻内存，采集前的内存预算按它判断（见 AppState.MaxImageMemoryBytes）。
+    /// </summary>
+    public long ImagePixelBytes()
+    {
+        long sum = 0;
+        foreach (var item in EnumerateIndexedItems()) // 恰好枚举每个条目一次
+            if (item is ImageClipboardItem img) sum += img.PixelBytes;
         return sum;
     }
 
@@ -84,27 +108,36 @@ public sealed class ClipboardQueue
     /// 因此组内 FIFO 仍然完整保住"连续复制→连续粘贴"场景。
     ///
     /// 精确语义（不要过度承诺）：编号覆盖**全部**条目，而自动出队只消费其中的可出队项——
-    /// 置顶项与置顶分组内的项不参与。因此「下一次 Ctrl+V 粘的是编号最小的可出队项」，
+    /// 全局置顶项、组内置顶项与置顶分组内的项不参与。因此「下一次 Ctrl+V 粘的是编号最小的可出队项」，
     /// 而不是「编号 1」。另外：选中某分组时只在组内出队，编号仍是全局的；
     /// 搜索过滤不改变编号，被过滤掉的项照样可能被粘走。
     /// </summary>
     public ClipboardItem? Peek(string? activeGroupId = null)
     {
         // 选中了某分组：只看这一组。分组内按 Items 顺序（入队顺序）出队。
-        // 置顶分组不参与自动出队（组内项享有置顶语义，Ctrl+V 不消费）。
+        // 置顶分组不参与自动出队（组内项享有置顶语义，Ctrl+V 不消费）；组内置顶项同样跳过。
         if (FindGroup(activeGroupId) is { } g)
         {
             if (g.IsPinned) return null;
-            return g.Items.Count > 0 ? g.Items[0] : null;
+            return FirstUnpinned(g.Items);
         }
 
         // 未选中分组：按展示顺序（未分组 → 各分组）取第一条；跳过置顶分组。
+        // UngroupedItems 里不会有置顶项（见类注释的不变量），直接取队首。
         if (UngroupedItems.Count > 0) return UngroupedItems[0];
         foreach (var grp in Groups)
         {
             if (grp.IsPinned) continue;
-            if (grp.Items.Count > 0) return grp.Items[0];
+            if (FirstUnpinned(grp.Items) is { } next) return next;
         }
+        return null;
+    }
+
+    /// <summary>分组内第一条未置顶的项（组内置顶项排在组首、不参与出队）；组内只剩置顶项时为 null。</summary>
+    private static ClipboardItem? FirstUnpinned(ObservableCollection<ClipboardItem> items)
+    {
+        foreach (var item in items)
+            if (!item.IsPinned) return item;
         return null;
     }
 
@@ -122,6 +155,8 @@ public sealed class ClipboardQueue
     /// <summary>移除指定普通项（点选粘贴 / Dequeue 共用）。跨所有集合查找移除。</summary>
     public bool RemoveNormal(ClipboardItem item)
     {
+        // 置顶项（含组内置顶）不从这里移除：它们留在原集合里，只能经 RemovePinned 删除
+        if (item.IsPinned) return false;
         int index = UngroupedItems.IndexOf(item);
         if (index >= 0)
         {
@@ -181,16 +216,25 @@ public sealed class ClipboardQueue
             || Groups.Any(g => g.Items.Contains(record.Item)))
             return null;
 
-        if (record.WasPinned)
+        // 原分组还在：回原分组，并恢复删除时的置顶状态（组内置顶项插回分组、仍是组内置顶）
+        if (record.Group != null && Groups.Contains(record.Group))
         {
+            var items = record.Group.Items;
+            // 置顶项恒排在组首。删除之后组内可能又置顶 / 取消置顶过，原下标未必还落在对应的区段里：
+            // 置顶项只能插回置顶块内，普通项只能插回置顶块之后，否则置顶块会被从中间劈开。
+            int blockEnd = 0;
+            while (blockEnd < items.Count && items[blockEnd].IsPinned) blockEnd++;
+            int index = Math.Clamp(record.Index, 0, items.Count);
+            index = record.WasPinned ? Math.Min(index, blockEnd) : Math.Max(index, blockEnd);
+            record.Item.IsPinned = record.WasPinned;
+            items.Insert(index, record.Item);
+        }
+        else if (record.WasPinned)
+        {
+            // 全局置顶项；或原分组已不在了的组内置顶项——置顶状态不能丢，落到全局置顶集合
             int pinnedIndex = Math.Clamp(record.Index, 0, PinnedItems.Count);
             record.Item.IsPinned = true;
             PinnedItems.Insert(pinnedIndex, record.Item);
-        }
-        else if (record.Group != null && Groups.Contains(record.Group))
-        {
-            int index = Math.Clamp(record.Index, 0, record.Group.Items.Count);
-            record.Group.Items.Insert(index, record.Item);
         }
         else
         {
@@ -203,16 +247,29 @@ public sealed class ClipboardQueue
     }
 
     /// <summary>
-    /// 按界面展示顺序枚举条目：置顶 → 未分组 → 各分组（分组顺序）。
+    /// 按界面展示顺序枚举条目：置顶（全局 → 组内）→ 未分组 → 各分组的未置顶项（分组顺序）。
+    /// 与「全部」视图的行顺序一致（组内置顶项已计入置顶区，不再出现在分组段里）。
     /// 用于给列表左侧分配连续编号，不随搜索过滤或分组折叠变化。
     /// </summary>
     public IEnumerable<ClipboardItem> EnumerateIndexedItems()
     {
-        foreach (var item in PinnedItems) yield return item;
+        foreach (var item in EnumeratePinnedItems()) yield return item;
         foreach (var item in UngroupedItems) yield return item;
         foreach (var g in Groups)
             foreach (var item in g.Items)
-                yield return item;
+                if (!item.IsPinned) yield return item;
+    }
+
+    /// <summary>
+    /// 按展示顺序枚举全部置顶项：全局置顶 → 组内置顶（按分组顺序，组内按自身顺序）。
+    /// 「置顶」标签、「全部」的置顶区与列表编号共用这一顺序，保证三处一致。
+    /// </summary>
+    public IEnumerable<ClipboardItem> EnumeratePinnedItems()
+    {
+        foreach (var item in PinnedItems) yield return item;
+        foreach (var g in Groups)
+            foreach (var item in g.Items)
+                if (item.IsPinned) yield return item;
     }
 
     /// <summary>
@@ -221,7 +278,8 @@ public sealed class ClipboardQueue
     /// </summary>
     public bool SplitIntoLines(TextClipboardItem item, IReadOnlyList<string> lines)
     {
-        if (lines.Count == 0) return false;
+        // 置顶项不拆分（含组内置顶）：拆分会用未置顶的新项替换原项，置顶状态会静默丢失
+        if (lines.Count == 0 || item.IsPinned) return false;
 
         ClipboardGroup? group = null;
         int index = UngroupedItems.IndexOf(item);
@@ -267,6 +325,8 @@ public sealed class ClipboardQueue
     /// </summary>
     public void MoveItem(ClipboardItem item, string? targetGroupId)
     {
+        // 置顶项不移动（含组内置顶）：否则带着 IsPinned 落到别的集合末尾，破坏"置顶项排在置顶区/组首"的不变量
+        if (item.IsPinned) return;
         bool removed = UngroupedItems.Remove(item);
         if (!removed)
         {
@@ -304,15 +364,53 @@ public sealed class ClipboardQueue
     {
         foreach (var g in groups)
         {
-            if (!Groups.Contains(g))
-                Groups.Add(g);
+            if (Groups.Contains(g)) continue;
+            MovePinnedToTop(g);
+            Groups.Add(g);
         }
     }
 
-    /// <summary>置顶：从普通队列（未分组或某分组）移到置顶集合。</summary>
+    /// <summary>
+    /// 把组内置顶项稳定地移到组首。正常保存的文件本就是"置顶在前"的顺序，这里只是兜底：
+    /// 文件被手工改过顺序、或旧版程序改写过 groups.json 之后，置顶块仍必须出现在组的顶部。
+    /// </summary>
+    private static void MovePinnedToTop(ClipboardGroup g)
+    {
+        int insertAt = 0;
+        for (int i = 0; i < g.Items.Count; i++)
+        {
+            if (!g.Items[i].IsPinned) continue;
+            if (i != insertAt) g.Items.Move(i, insertAt);
+            insertAt++;
+        }
+    }
+
+    /// <summary>
+    /// 置顶。落点取决于条目当前在哪：
+    /// - 分组内：原地置顶——条目留在本组，排到组首置顶块的末尾，不从分组移走；
+    /// - 未分组：移入全局置顶集合（未分组队列不落盘，置顶项要有自己的持久化归属）。
+    /// 置顶分组里的项已享有整组置顶语义，不做事。
+    /// </summary>
     public void Pin(ClipboardItem item)
     {
         if (item.IsPinned) return;
+
+        foreach (var g in Groups)
+        {
+            int index = g.Items.IndexOf(item);
+            if (index < 0) continue;
+            if (g.IsPinned) return;
+
+            // 插入点 = 该项之前的置顶块末尾（置顶项恒排在组首，这里数到第一个未置顶项为止）。
+            // 先定位再改标记：标记一改，项自身就会被认为是置顶块的一部分，位置会算错一位。
+            int insertAt = 0;
+            while (insertAt < index && g.Items[insertAt].IsPinned) insertAt++;
+            item.IsPinned = true;
+            if (insertAt != index) g.Items.Move(index, insertAt);
+            OnChanged();
+            return;
+        }
+
         if (RemoveNormalInternal(item))
         {
             item.IsPinned = true;
@@ -321,10 +419,27 @@ public sealed class ClipboardQueue
         }
     }
 
-    /// <summary>取消置顶：回到活动分组（或未分组）末尾。</summary>
+    /// <summary>
+    /// 取消置顶。落点与 <see cref="Pin"/> 对称：
+    /// - 组内置顶项：留在原分组，回到组内普通项末尾。刻意不跟随 activeGroupId——
+    ///   用户可能在「置顶」标签里取消一个属于别组的项，它应当回到自己原来的分组；
+    /// - 全局置顶项：回到活动分组（或未分组）末尾。
+    /// </summary>
     public void Unpin(ClipboardItem item, string? activeGroupId = null)
     {
         if (!item.IsPinned) return;
+
+        foreach (var g in Groups)
+        {
+            if (!g.Items.Remove(item)) continue;
+            item.IsPinned = false;
+            // 回到组内普通项末尾。已整组置顶的分组里也照样挪：组内始终保持"置顶项在前"的布局，
+            // 之后取消整组置顶时置顶块才仍然在组首
+            g.Items.Add(item);
+            OnChanged();
+            return;
+        }
+
         if (PinnedItems.Remove(item))
         {
             item.IsPinned = false;
@@ -336,18 +451,34 @@ public sealed class ClipboardQueue
         }
     }
 
+    /// <summary>删除置顶项（全局或组内置顶）。撤销时插回原集合原位置，并保持置顶。</summary>
     public void RemovePinned(ClipboardItem item)
     {
         int index = PinnedItems.IndexOf(item);
-        if (index < 0) return;
-        PinnedItems.RemoveAt(index);
-        // 置顶项删除也可撤销：记录 WasPinned，撤销时插回置顶集合
-        RecordRemoval(item, null, index, wasPinned: true);
-        OnChanged();
+        if (index >= 0)
+        {
+            PinnedItems.RemoveAt(index);
+            // 置顶项删除也可撤销：记录 WasPinned，撤销时插回置顶集合
+            RecordRemoval(item, null, index, wasPinned: true);
+            OnChanged();
+            return;
+        }
+
+        // 组内置顶项：从所在分组移除。只认 IsPinned 的项，普通项走 RemoveNormal
+        foreach (var g in Groups)
+        {
+            index = g.Items.IndexOf(item);
+            if (index < 0 || !item.IsPinned) continue;
+            g.Items.RemoveAt(index);
+            RecordRemoval(item, g, index, wasPinned: true);
+            OnChanged();
+            return;
+        }
     }
 
     // ---------- 清空 ----------
 
+    /// <summary>清空普通队列：未分组与各非置顶分组的未置顶项。全局置顶项、组内置顶项与置顶分组保留。</summary>
     public void ClearNormal()
     {
         bool changed = UngroupedItems.Count > 0;
@@ -355,8 +486,13 @@ public sealed class ClipboardQueue
         foreach (var g in Groups)
         {
             if (g.IsPinned) continue; // 置顶分组不被清空
-            if (g.Items.Count > 0) changed = true;
-            g.Items.Clear();
+            // 组内置顶项与全局置顶项一样保留：清的是"普通队列"，置顶的东西用户明确要常驻
+            for (int i = g.Items.Count - 1; i >= 0; i--)
+            {
+                if (g.Items[i].IsPinned) continue;
+                g.Items.RemoveAt(i);
+                changed = true;
+            }
         }
         // 批量清空后不再允许撤销更早的单条移除，避免把无关内容倒灌回来
         ClearRemovalHistory();
@@ -391,14 +527,19 @@ public sealed class ClipboardQueue
         OnChanged();
     }
 
-    /// <summary>删除分组。moveItemsToUngrouped=true 时组内项移至未分组，否则连同删除。</summary>
+    /// <summary>删除分组。moveItemsToUngrouped=true 时组内项保留（普通项移至未分组，组内置顶项移至全局置顶），否则连同删除。</summary>
     public void RemoveGroup(ClipboardGroup g, bool moveItemsToUngrouped = true)
     {
         if (!Groups.Contains(g)) return;
         if (moveItemsToUngrouped)
         {
             foreach (var it in g.Items)
-                UngroupedItems.Add(it);
+            {
+                // 组内置顶项不能变成"未分组却带置顶标记"的非法状态（未分组区不放置顶项）：
+                // 分组没了，它改落到全局置顶集合，置顶状态与"不会被删除"的承诺都保住
+                if (it.IsPinned) PinnedItems.Add(it);
+                else UngroupedItems.Add(it);
+            }
         }
         g.Items.Clear();
         Groups.Remove(g);
@@ -440,6 +581,8 @@ public sealed class ClipboardQueue
         if (!Groups.Contains(g) || !g.IsPinned) return;
         g.IsPinned = false;
         g.PinnedAt = null;
+        // 从"整组置顶"变回普通分组：组内单项置顶的项必须回到组首（兜底，正常布局本就如此）
+        MovePinnedToTop(g);
         // 移到所有置顶分组之后（此时 g.IsPinned 已为 false，CountPinnedGroups 不含 g）
         int targetIdx = CountPinnedGroups();
         int curIdx = Groups.IndexOf(g);

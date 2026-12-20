@@ -297,6 +297,7 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionTitleText}" Text="使用提示" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 列表序号按「置顶 → 未分组内容 → 各分组」排序，切换标签或搜索不会改变编号。" />
+                        <TextBlock Style="{StaticResource TipText}" Text="• 在分组内置顶的条目会留在该分组顶部（不占容量、不会被 Ctrl+V 消耗），同时出现在「置顶」标签与「全部」的置顶区；取消置顶后回到该分组的普通项末尾。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 顶部标签栏可切换「全部 / 置顶 / 分组 / 文本 / 图像 / 链接」视图，末端「＋」新建分组。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 空格预览与悬停预览都支持：悬停无需键盘焦点；空格需窗口有键盘焦点。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 窗口隐藏到托盘时监控暂停、Ctrl+V 也随之暂停；需要「窗口不入镜但继续采集」时，用托盘或 ⋯ 菜单的「后台采集」，窗口再显示即恢复。" />
@@ -304,7 +305,8 @@
                         <TextBlock Style="{StaticResource TipText}" Text="• 同一段文字重复复制默认只入队一次（防 Word 回车等伪影）；需要重复入队时用 Ctrl+C 复制即可。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• Ctrl+Z 与方向键仅在窗口内生效；粘贴后可按 Alt+Z 回到窗口撤销。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 同一分组内相同文本会自动去重，不会重复入队。" />
-                        <TextBlock Style="{StaticResource TipText}" Text="• 队列上限默认 30 条（可在设置中调整 5–200），顶部显示当前容量，满后请从 ⋯ 菜单清空或删除条目。" />
+                        <TextBlock Style="{StaticResource TipText}" Text="• 队列上限默认 30 条（可在设置中调整 5–200），顶部显示当前容量，满后请从 ⋯ 菜单清空或删除条目；图片合计占用内存达 512 MB 时也会暂停采集，粘贴或清理图片后恢复。" />
+                        <TextBlock Style="{StaticResource TipText}" Text="• 程序遇到内部错误会自动恢复并留下运行日志：%APPDATA%\MultiCopy\logs（不含剪贴板内容，保留 14 天）。" />
                         <TextBlock Style="{StaticResource TipText}" Margin="0" Text="• 常用语句存进片段库：右键条目「存入片段库」，之后 Alt+S 呼出速取框，搜索后 Enter 直接粘贴。" />
                     </StackPanel>
                 </Border>

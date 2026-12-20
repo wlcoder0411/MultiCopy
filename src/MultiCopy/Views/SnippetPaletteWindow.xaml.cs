@@ -235,6 +235,8 @@ public partial class SnippetPaletteWindow : Window
     /// <summary>键盘：↑↓ 选择、Enter 粘贴、Esc 关闭（关闭延迟，避开 IME 分离流程）。</summary>
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        // 用户确实在按键：顺带确认全局键盘钩子还活着（见 KeyboardHookService.EnsureAlive）
+        (Application.Current as App)?.KeyboardHook?.EnsureAlive();
         switch (e.Key)
         {
             case Key.Escape:
@@ -280,8 +282,16 @@ public partial class SnippetPaletteWindow : Window
         Close();
         Dispatcher.BeginInvoke(() =>
         {
-            if (_targetHwnd != IntPtr.Zero && Win32.IsWindow(_targetHwnd))
-                Win32.SetForegroundWindow(_targetHwnd);
+            // 关窗后前台通常已经自己回到目标窗口；确认不了就放弃粘贴。
+            // 以前这里只调一次 SetForegroundWindow 不看结果：前台锁下它会静默失败，
+            // 片段（可能是密码）就被粘进"碰巧在前台"的别的窗口里
+            if (_targetHwnd == IntPtr.Zero
+                || !Win32.IsWindow(_targetHwnd)
+                || !WindowFocus.SwitchToTargetAndVerify(_targetHwnd))
+            {
+                (Application.Current as App)?.Tray?.ShowPasteBlockedTip();
+                return;
+            }
             if (_paste.ExecuteText(content))
                 _snippets.MarkUsed(id);
         }, System.Windows.Threading.DispatcherPriority.Background);

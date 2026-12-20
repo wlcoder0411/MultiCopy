@@ -1,4 +1,3 @@
-using System.IO;
 using System.Text.Json;
 using MultiCopy.Native;
 using MultiCopy.State;
@@ -7,16 +6,13 @@ namespace MultiCopy.Services;
 
 /// <summary>
 /// 用户设置持久化服务。存储到 %APPDATA%\MultiCopy\settings.json。
-/// 照搬 PinnedStorageService 的容错与原子写入策略：
-/// 文件不存在→默认值；损坏→清空重建返回默认值；保存用 .tmp + File.Replace 原子替换。
+/// 容错与原子写入交给 <see cref="JsonFileStore"/>：文件不存在→默认值；损坏→原文件隔离保留
+/// （绝不删除）并返回默认值；被中断的保存会在下次启动时自动恢复；保存用 .tmp + File.Replace 原子替换。
 /// </summary>
 public static class SettingsStorageService
 {
-    private static readonly string AppDataDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "MultiCopy");
-
-    private static readonly string FilePath = Path.Combine(AppDataDir, "settings.json");
+    // 路径统一来自 AppPaths（测试可把数据目录指到临时目录，不碰用户真实数据）
+    private static string FilePath => AppPaths.SettingsFile;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -65,7 +61,8 @@ public static class SettingsStorageService
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[SettingsStorage] 归一化失败，返回默认: {ex.Message}");
+            // 走到这里意味着用户的设置被整体回落成默认值——必须留痕，否则"设置莫名丢了"无从解释
+            AppLog.Error("设置归一化失败，本次按默认设置启动", ex);
             return CreateDefault();
         }
     }

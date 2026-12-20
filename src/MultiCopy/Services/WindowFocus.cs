@@ -30,7 +30,7 @@ internal static class WindowFocus
         catch (Exception ex)
         {
             // 失败则退化为普通置顶窗口（点选粘贴焦点处理可能不稳，但不崩溃）
-            Debug.WriteLine($"[WindowFocus] 追加 NOACTIVATE 失败: {ex.Message}");
+            AppLog.Warn("追加 WS_EX_NOACTIVATE 失败，退化为普通置顶窗口: " + ex.Message);
         }
     }
 
@@ -46,7 +46,7 @@ internal static class WindowFocus
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[WindowFocus] 移除 NOACTIVATE 失败: {ex.Message}");
+            AppLog.Warn("移除 WS_EX_NOACTIVATE 失败: " + ex.Message);
         }
     }
 
@@ -94,7 +94,7 @@ internal static class WindowFocus
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[WindowFocus] 强制激活失败: {ex.Message}");
+            AppLog.Warn("跨进程强制激活失败: " + ex.Message);
             return false;
         }
     }
@@ -141,7 +141,7 @@ internal static class WindowFocus
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[WindowFocus] 切换到目标失败: {ex.Message}");
+            AppLog.Warn("切换到粘贴目标失败: " + ex.Message);
         }
 
         return Win32.GetForegroundWindow() == target;

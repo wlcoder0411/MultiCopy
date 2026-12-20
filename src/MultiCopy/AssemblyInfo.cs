@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Windows;
 
 [assembly:ThemeInfo(
@@ -8,3 +9,7 @@ using System.Windows;
                                                 //(used if a resource is not found in the page,
                                                 // app, or any theme specific resource dictionaries)
 )]
+
+// 逻辑层测试（tests/MultiCopy.Tests）直接构造 internal 类型（PasteExecutor、ImageEncodeCache 等），
+// 并把 internal 成员当作被测对象
+[assembly:InternalsVisibleTo("MultiCopy.Tests")]

@@ -128,7 +128,13 @@ public partial class SnippetManagerWindow : Window
         if (fg == hwnd)
         {
             if (_targetHwnd == IntPtr.Zero || !Win32.IsWindow(_targetHwnd)) return;
-            Win32.SetForegroundWindow(_targetHwnd);
+            // 与主窗口点选粘贴同一标准：切换并轮询确认。SetForegroundWindow 在前台锁下可能静默失败，
+            // 不确认就注入 Ctrl+V，片段会被粘进这个窗口自己的搜索框——片段可能是密码之类的内容
+            if (!WindowFocus.SwitchToTargetAndVerify(_targetHwnd))
+            {
+                (Application.Current as App)?.Tray?.ShowPasteBlockedTip();
+                return;
+            }
         }
 
         if (_paste.ExecuteText(entry.Model.Content))
@@ -167,6 +173,8 @@ public partial class SnippetManagerWindow : Window
     /// <summary>Esc 关闭窗口。</summary>
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        // 用户确实在按键：顺带确认全局键盘钩子还活着（见 KeyboardHookService.EnsureAlive）
+        (Application.Current as App)?.KeyboardHook?.EnsureAlive();
         if (e.Key == Key.Escape)
         {
             e.Handled = true;

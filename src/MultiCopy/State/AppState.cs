@@ -42,6 +42,13 @@ public sealed class AppState
     public const int MaxQueueItemsLimit = 200;
 
     /// <summary>
+    /// 图片内存预算的默认值：所有在内存中的图片（含置顶 / 分组）的像素字节总量上限，512MB。
+    /// 图片以全尺寸像素常驻内存，只按条数限不住体积——默认 30 条若都是 4K 截图就是约 1GB。
+    /// 粗算：2560×1600 的全屏截图约 12–16MB，512MB 够放三十多张；把队列容量调大时它才是真正的护栏。
+    /// </summary>
+    public const long DefaultImageMemoryBudgetBytes = 512L * 1024 * 1024;
+
+    /// <summary>
     /// 粘贴回音抑制窗口（毫秒）。队列粘贴后，目标应用可能把刚粘贴的内容
     /// 写回剪贴板（典型：资源管理器新建文件夹的重命名编辑框），窗口内相同文本不采集。
     /// 5 秒覆盖"粘贴→重命名提交"的连续操作，又不至于误伤后续真正的同文本复制。
@@ -145,6 +152,13 @@ public sealed class AppState
             QueueCapacityChanged?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    /// <summary>
+    /// 图片内存预算：所有在内存中的图片的像素字节总量达到它之后，不再采集新图片并气泡提示
+    /// （见 ClipboardListenerService.CaptureImage）。置顶 / 分组里的图片同样计入——它们一样占内存。
+    /// 不静默淘汰已复制的内容：悄悄弄丢用户刚复制的东西，比明说"放不下了"更糟。
+    /// </summary>
+    public long MaxImageMemoryBytes { get; set; } = DefaultImageMemoryBudgetBytes;
 
     /// <summary>
     /// 粘贴前缀内容（空字符串=无前缀）。由设置对话框设置，PasteExecutor 和 KeyboardHookService 读取。
@@ -406,6 +420,12 @@ public sealed class AppState
     /// <summary>队列容量上限变化通知（设置对话框确定后触发，主界面刷新 n/N 显示）。</summary>
     public event EventHandler? QueueCapacityChanged;
 
+    /// <summary>图片内存达到预算通知（ClipboardListenerService 触发，TrayIconService 订阅显示气泡）。</summary>
+    public event EventHandler? ImageMemoryFullNotification;
+
     /// <summary>触发队列已满通知。</summary>
     public void NotifyQueueFull() => QueueFullNotification?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>触发图片内存达到预算通知。</summary>
+    public void NotifyImageMemoryFull() => ImageMemoryFullNotification?.Invoke(this, EventArgs.Empty);
 }

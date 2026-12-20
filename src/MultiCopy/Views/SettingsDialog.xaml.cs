@@ -362,13 +362,31 @@ public partial class SettingsDialog : Window
         DialogResult = false;
     }
 
-    /// <summary>应用当前捕获。返回是否成功（含禁用态：禁用视为成功）。</summary>
+    /// <summary>
+    /// 应用当前设置。返回是否成功（含禁用态：禁用视为成功）。
+    ///
+    /// 顺序是"先做完所有纯校验，再开始产生副作用"：热键注册与写盘是不可回滚的外部动作，
+    /// 若让它们排在某个校验之前，校验失败时对话框停在原地、看起来是"没保存成功"，热键却已经变了。
+    /// </summary>
     private bool DoApply()
     {
+        // ---------- 1. 纯校验（此段不产生任何副作用） ----------
         bool enabled = EnableCheckBox.IsChecked == true;
         if (enabled && !_mainCapture.HasValid)
         {
             HintBlock.Text = "请先捕获一个有效的快捷键组合";
+            return false;
+        }
+        // 队列容量校验：解析失败或越界（5–200）时提示并保持对话框打开，避免静默改值。
+        // 必须排在热键注册之前——它曾经排在后面，容量越界时对话框没关、热键却已经改了。
+        if (!int.TryParse(QueueCapacityTextBox.Text, out int queueCapacity)
+            || queueCapacity < MultiCopy.State.AppState.MinQueueItems
+            || queueCapacity > MultiCopy.State.AppState.MaxQueueItemsLimit)
+        {
+            ConfirmDialog.ShowInfo(this, "队列容量无效",
+                $"队列容量需在 {MultiCopy.State.AppState.MinQueueItems}–{MultiCopy.State.AppState.MaxQueueItemsLimit} 之间。",
+                "确定");
+            QueueCapacityTextBox.Focus();
             return false;
         }
         bool snippetEnabled = SnippetEnableCheckBox.IsChecked == true;
@@ -419,17 +437,6 @@ public partial class SettingsDialog : Window
         int sequenceStart = int.TryParse(SequenceStartTextBox.Text, out int parsed) && parsed >= 1 ? parsed : 1;
         var seqFormat = (PrefixSequenceFormat)SequenceFormatCombo.SelectedIndex;
         var seqPosition = (PrefixSequencePosition)SequencePositionCombo.SelectedIndex;
-        // 队列容量校验：解析失败或越界（5–200）时提示并保持对话框打开，避免静默改值
-        if (!int.TryParse(QueueCapacityTextBox.Text, out int queueCapacity)
-            || queueCapacity < MultiCopy.State.AppState.MinQueueItems
-            || queueCapacity > MultiCopy.State.AppState.MaxQueueItemsLimit)
-        {
-            ConfirmDialog.ShowInfo(this, "队列容量无效",
-                $"队列容量需在 {MultiCopy.State.AppState.MinQueueItems}–{MultiCopy.State.AppState.MaxQueueItemsLimit} 之间。",
-                "确定");
-            QueueCapacityTextBox.Focus();
-            return false;
-        }
 
         var currentSettings = SettingsStorageService.Load();
         var appState = MultiCopy.State.AppState.Instance;

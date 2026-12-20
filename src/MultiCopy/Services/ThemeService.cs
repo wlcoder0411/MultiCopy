@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -83,7 +82,7 @@ public static class ThemeService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[Theme] 应用窗口标题栏主题失败: {ex.Message}");
+            AppLog.Warn("应用窗口标题栏主题失败（降级为系统默认标题栏）: " + ex.Message);
         }
     }
 
