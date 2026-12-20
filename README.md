@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-11.0-512BD4.svg)](https://dotnet.microsoft.com/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6.svg)](#)
-[![Version](https://img.shields.io/badge/version-8.6-brightgreen.svg)](../../releases)
+[![Version](https://img.shields.io/badge/version-8.7-brightgreen.svg)](../../releases)
 
 ![MultiCopy 主界面（暗色主题）](docs/screenshots/origin.png)
 
@@ -102,7 +102,7 @@ MultiCopy 解决一个常见痛点：整理资料、填写表单、收集素材�
 
 ### 方式一：安装包（推荐普通用户）
 
-前往 [Releases](../../releases) 下载 `MultiCopySetup-8.6.exe`，双击安装即可。安装包支持中文界面、桌面快捷方式、开机自启选项。
+前往 [Releases](../../releases) 下载 `MultiCopySetup-8.7.exe`，双击安装即可。安装包支持中文界面、桌面快捷方式、开机自启选项。
 
 ### 方式二：绿色免安装
 
@@ -280,6 +280,20 @@ publish.ps1                    一键发布脚本（本地使用）
 - **拖拽导出**：OLE `DataObject` 提供 `UnicodeText / Text / HTML`；图片额外写入临时 PNG 并附带 `FileDrop`
 
 ## 更新日志
+
+### v8.7
+
+- **在分组内置顶的条目留在本组**：此前在分组里置顶某一项，它会从该分组消失、只出现在「置顶」标签里；现在置顶项留在本分组顶部（不占容量、不被 `Ctrl+V` 消耗、双击粘贴后保留），同时出现在「置顶」标签与「全部」的置顶区。这两个汇总视图里来自分组的置顶项带分组标记，在那里取消置顶会回到它自己的分组
+- **运行日志**：未处理异常、数据文件损坏隔离、保存失败、键盘钩子失效等关键事件写入 `%APPDATA%\MultiCopy\logs\app-yyyyMMdd.log`（保留 14 天），不记录任何剪贴板内容
+- **崩溃兜底**：运行中遇到内部错误自动恢复并托盘气泡告知，内存里的队列不丢；启动失败弹窗说明原因与日志位置；短时间内异常过多或内存耗尽时不再硬撑
+- **键盘钩子自检**：全局键盘钩子被系统摘除后（回调超时会发生，此前毫无提示），在你按热键或在窗口内打字时会被发现并自动重装，`Ctrl+V` 队列粘贴不再无声无息地失效
+- **图片内存预算**：所有在内存中的图片（含置顶、分组）合计约 512 MB 为上限，达到后暂停采集新图片并气泡提示，粘贴或清理图片后恢复；已复制的内容不会被淘汰
+- **图片持久化不再卡界面**：往分组里复制 / 置顶一张大图时界面会卡一下（PNG 编码在界面线程上同步进行）；现在索引立即写入、图片文件在后台编码落盘，退出前等待写完
+- **修复：设置对话框会"部分生效"**——队列容量越界时对话框没关，热键却已经被改了；现在先完成全部校验再应用
+- **修复：片段粘贴可能落到别的窗口**——片段库 / 速取窗只尝试一次切换前台、不看结果，前台锁下会静默失败；现在确认切换成功才粘贴，否则放弃并提示
+- 安装包里"发布者 / 支持"链接指向了错误的地址，已改为实际仓库；README 中图片格式的读取优先级与实际不一致，已更正
+- 新增仓库内回归测试（xUnit）：队列置顶语义、随机操作不变量、界面行构建、落盘与数据韧性、崩溃兜底等，`dotnet test tests\MultiCopy.Tests\MultiCopy.Tests.csproj` 即可运行
+- 磁盘格式：`groups.json` 里组内置顶的条目多一个 `isPinned` 字段，其余不变；从 8.6 直接安装覆盖即可，数据不受影响
 
 ### v8.6
 
