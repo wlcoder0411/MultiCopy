@@ -310,11 +310,13 @@ public partial class App : Application
 
     /// <summary>
     /// 构建置顶项轻量指纹：Count + 各项按类型计算的签名 + CreatedAt.Ticks。
-    /// 文本项用 Text.Length，图片项用 ImageHash。
+    /// 文本项用 Text.Length + EditVersion，图片项用 ImageHash。
     /// 用于检测置顶集合是否真正变化，避免普通队列操作触发冗余磁盘写入。
     /// 图片哈希走非强制访问器：指纹在每次队列变化时都要算，不能因此触发全图 SHA256。
+    /// 文本带修订号：条目可原地编辑，只看长度会漏掉"改了字但长度没变"的修改。
+    /// internal 而非 private：测试直接驱动（指纹对编辑的敏感性是个容易回归的点）。
     /// </summary>
-    private static string BuildPinnedFingerprint(IEnumerable<ClipboardItem> items)
+    internal static string BuildPinnedFingerprint(IEnumerable<ClipboardItem> items)
     {
         var sb = new StringBuilder();
         int n = 0;
@@ -323,7 +325,7 @@ public partial class App : Application
             switch (it)
             {
                 case TextClipboardItem text:
-                    sb.Append("text:").Append(text.Text.Length).Append('|').Append(it.CreatedAt.Ticks).Append(';');
+                    sb.Append("text:").Append(text.Text.Length).Append('|').Append(text.EditVersion).Append('|').Append(it.CreatedAt.Ticks).Append(';');
                     break;
                 case ImageClipboardItem img:
                     sb.Append("image:").Append(img.ComputedHashOrEmpty).Append('|').Append(it.CreatedAt.Ticks).Append(';');
@@ -338,8 +340,9 @@ public partial class App : Application
     /// 构建分组列表轻量指纹：分组数 + 各分组元数据签名（Id/IsPinned/IsExpanded/PinnedAt/CreatedAt）
     /// + 组内项签名（项签名 + 组内置顶标记 IsPinned）。
     /// 用于检测分组列表是否真正变化，避免置顶项或普通队列操作触发冗余磁盘写入。
+    /// 文本项同样带 EditVersion（理由见 <see cref="BuildPinnedFingerprint"/>）。internal：测试直接驱动。
     /// </summary>
-    private static string BuildGroupsFingerprint(IEnumerable<ClipboardGroup> groups)
+    internal static string BuildGroupsFingerprint(IEnumerable<ClipboardGroup> groups)
     {
         var sb = new StringBuilder();
         int gn = 0;
@@ -361,7 +364,7 @@ public partial class App : Application
                 switch (it)
                 {
                     case TextClipboardItem text:
-                        sb.Append("text:").Append(text.Text.Length).Append('|').Append(it.CreatedAt.Ticks).Append('|').Append(it.IsPinned).Append(';');
+                        sb.Append("text:").Append(text.Text.Length).Append('|').Append(text.EditVersion).Append('|').Append(it.CreatedAt.Ticks).Append('|').Append(it.IsPinned).Append(';');
                         break;
                     case ImageClipboardItem img:
                         sb.Append("image:").Append(img.ComputedHashOrEmpty).Append('|').Append(it.CreatedAt.Ticks).Append('|').Append(it.IsPinned).Append(';');

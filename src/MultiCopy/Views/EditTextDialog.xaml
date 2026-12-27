@@ -1,0 +1,69 @@
+<Window x:Class="MultiCopy.Views.EditTextDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="编辑内容"
+        Width="560" Height="440" MinWidth="420" MinHeight="300"
+        ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource BackgroundBrush}"
+        Foreground="{DynamicResource ForegroundBrush}">
+    <Grid Margin="16,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 多行编辑区：Enter 换行（被编辑区消费，不会触发默认按钮）、Ctrl+Enter 确定 -->
+        <Border Grid.Row="0" Style="{StaticResource SearchBorder}">
+            <TextBox x:Name="ContentTextBox"
+                     Style="{StaticResource SearchTextBoxStyle}"
+                     TextWrapping="Wrap"
+                     AcceptsReturn="True"
+                     VerticalScrollBarVisibility="Auto"
+                     VerticalContentAlignment="Top"
+                     Padding="8,6"
+                     AutomationProperties.Name="条目内容"
+                     TextChanged="ContentTextBox_TextChanged"
+                     PreviewKeyDown="ContentTextBox_PreviewKeyDown" />
+        </Border>
+
+        <!-- 快捷整理：一键修正常见的"复制下来不太对"。可撤销（Ctrl+Z），点完焦点回到编辑区 -->
+        <WrapPanel Grid.Row="1" Margin="0,10,0,0">
+            <TextBlock Text="快捷整理" VerticalAlignment="Center" Margin="0,0,8,6"
+                       FontSize="{StaticResource FontSizeCaption}"
+                       Foreground="{DynamicResource ForegroundDimBrush}" />
+            <Button Content="去首尾空白" Tag="TrimEnds" Click="CleanupButton_Click"
+                    Style="{StaticResource SecondaryButton}" Padding="8,4" Margin="0,0,6,6"
+                    ToolTip="去掉整段开头和末尾的空白（如复制时顺带上的末尾换行）" />
+            <Button Content="去除空行" Tag="RemoveBlankLines" Click="CleanupButton_Click"
+                    Style="{StaticResource SecondaryButton}" Padding="8,4" Margin="0,0,6,6"
+                    ToolTip="删除所有只有空白的行，其余行与段落顺序不变" />
+            <Button Content="各行去空白" Tag="TrimEachLine" Click="CleanupButton_Click"
+                    Style="{StaticResource SecondaryButton}" Padding="8,4" Margin="0,0,6,6"
+                    ToolTip="去掉每一行首尾的空白（顺带抹掉缩进），空行保留" />
+            <Button Content="合并为一行" Tag="JoinLines" Click="CleanupButton_Click"
+                    Style="{StaticResource SecondaryButton}" Padding="8,4" Margin="0,0,6,6"
+                    ToolTip="所有行拼成一行：中文之间不加空格，英文单词之间以空格分隔" />
+        </WrapPanel>
+
+        <!-- 状态行（字符数 / 行数 / 校验提示）+ 按钮 -->
+        <Grid Grid.Row="2" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" x:Name="StatusText"
+                       VerticalAlignment="Center" TextWrapping="Wrap"
+                       FontSize="{StaticResource FontSizeCaption}"
+                       Foreground="{DynamicResource ForegroundDimBrush}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
+                <Button x:Name="OkButton" Content="确定" IsDefault="True" Click="Ok_Click"
+                        Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" />
+                <Button Content="取消" IsCancel="True"
+                        Style="{StaticResource SecondaryButton}" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

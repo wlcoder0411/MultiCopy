@@ -76,8 +76,11 @@ public sealed class ClipboardItemRow : ClipboardListEntry
     /// <summary>可存入片段库（仅文本项；置顶项也允许）。</summary>
     public bool CanSaveSnippet => Item is TextClipboardItem;
 
+    /// <summary>可编辑内容（仅文本项；置顶项也允许——常驻话术改两个字是常见需求）。</summary>
+    public bool CanEdit => Item is TextClipboardItem;
+
     /// <summary>
-    /// 是否显示"来自分组"标记：仅组内置顶项在汇总视图（「置顶」标签、「全部」的置顶区）里显示。
+    /// 是否显示"来自分组"标记：仅组内置顶项在汇总视图（「全部」的置顶区）里显示。
     /// 在那里它和全局置顶长得一样，但取消置顶后会回到自己的分组——不标出来，用户会以为条目"不见了"。
     /// 在它自己分组的标签里不显示（那里的每一行都属于该分组）。
     /// </summary>

@@ -141,18 +141,16 @@ internal static class TestSupport
         return "";
     }
 
-    private static bool Matches(ClipboardTabKind kind, ClipboardItem item) => kind switch
-    {
-        ClipboardTabKind.TypeText => item is TextClipboardItem { IsLink: false },
-        ClipboardTabKind.TypeImage => item is ImageClipboardItem,
-        ClipboardTabKind.TypeLink => item is TextClipboardItem { IsLink: true },
-        _ => true
-    };
-
     /// <summary>各标签的行构建必须与队列状态一致；全部成立返回空串。</summary>
     public static string FindBrokenRows(ClipboardQueue q, MainViewModel vm)
     {
         var pinned = q.EnumeratePinnedItems().ToList();
+
+        // 标签栏只有「全部」+ 各分组，顺序与 Groups 一致：不许多出固定标签，也不许漏分组
+        if (vm.Tabs.Count != q.Groups.Count + 1
+            || vm.Tabs[0].Kind != ClipboardTabKind.All
+            || !vm.Tabs.Skip(1).Select(t => t.Group).SequenceEqual(q.Groups))
+            return "标签栏 ≠ 全部 + 各分组";
 
         vm.SelectTabCommand.Execute(TabOf(vm, ClipboardTabKind.All));
         var rowsAll = vm.Rows.ToList();
@@ -162,12 +160,6 @@ internal static class TestSupport
         if (!itemRows.SequenceEqual(q.EnumerateIndexedItems())) return "全部：行顺序 ≠ 编号顺序";
         if (!itemRows.Select(i => i.DisplayIndex).SequenceEqual(Enumerable.Range(1, itemRows.Count)))
             return "全部：DisplayIndex 不是 1..N";
-
-        vm.SelectTabCommand.Execute(TabOf(vm, ClipboardTabKind.Pinned));
-        if (!vm.Rows.OfType<ClipboardItemRow>().Select(r => r.Item).SequenceEqual(pinned))
-            return "置顶标签：行 ≠ EnumeratePinnedItems";
-        if (vm.Rows.OfType<ClipboardItemRow>().Any(r => !r.IsPinnedContext || !r.CanUnpin || r.CanPin))
-            return "置顶标签：行标志不对";
 
         foreach (var g in q.Groups)
         {
@@ -182,14 +174,6 @@ internal static class TestSupport
                 if (r.IsPinnedContext != pinnedHere || r.CanPin == pinnedHere || r.CanUnpin != r.Item.IsPinned)
                     return "分组标签：行标志不对";
             }
-        }
-
-        foreach (var kind in new[] { ClipboardTabKind.TypeText, ClipboardTabKind.TypeLink, ClipboardTabKind.TypeImage })
-        {
-            vm.SelectTabCommand.Execute(TabOf(vm, kind));
-            var filtered = vm.Rows.OfType<ClipboardItemRow>().Select(r => r.Item).ToList();
-            var expected = q.EnumerateIndexedItems().Where(i => Matches(kind, i)).ToList();
-            if (!filtered.SequenceEqual(expected)) return $"类型筛选 {kind}：行不符";
         }
 
         // 点回「全部」：顺带把活动分组复位为 null

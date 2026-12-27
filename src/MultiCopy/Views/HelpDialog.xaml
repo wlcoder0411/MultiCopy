@@ -186,6 +186,17 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <WrapPanel Grid.Column="0" VerticalAlignment="Top">
+                                <Border Style="{StaticResource Keycap}"><TextBlock Style="{StaticResource KeycapText}" Text="F2" /></Border>
+                            </WrapPanel>
+                            <TextBlock Grid.Column="1" Style="{StaticResource DescText}" Text="编辑选中的文本条目（改完仍在原位，置顶 / 分组不变；编辑框内 Ctrl+Enter 确定）" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="160" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <WrapPanel Grid.Column="0" VerticalAlignment="Top">
                                 <Border Style="{StaticResource Keycap}"><TextBlock Style="{StaticResource KeycapText}" Text="Ctrl+Z" /></Border>
                             </WrapPanel>
                             <TextBlock Grid.Column="1" Style="{StaticResource DescText}" Text="撤销上一次粘贴 / 删除" />
@@ -269,7 +280,7 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Style="{StaticResource MouseActionText}" Text="右键条目" Margin="0,0,8,0" />
-                            <TextBlock Grid.Column="1" Style="{StaticResource DescText}" Text="置顶、移动到分组、按行拆分（文本）、存入片段库、删除" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource DescText}" Text="编辑（文本）、置顶、移动到分组、按行拆分（文本）、存入片段库、删除" />
                         </Grid>
 
                         <Grid Margin="0,0,0,8">
@@ -297,8 +308,8 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionTitleText}" Text="使用提示" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 列表序号按「置顶 → 未分组内容 → 各分组」排序，切换标签或搜索不会改变编号。" />
-                        <TextBlock Style="{StaticResource TipText}" Text="• 在分组内置顶的条目会留在该分组顶部（不占容量、不会被 Ctrl+V 消耗），同时出现在「置顶」标签与「全部」的置顶区；取消置顶后回到该分组的普通项末尾。" />
-                        <TextBlock Style="{StaticResource TipText}" Text="• 顶部标签栏可切换「全部 / 置顶 / 分组 / 文本 / 图像 / 链接」视图，末端「＋」新建分组。" />
+                        <TextBlock Style="{StaticResource TipText}" Text="• 在分组内置顶的条目会留在该分组顶部（不占容量、不会被 Ctrl+V 消耗），同时出现在「全部」的置顶区；取消置顶后回到该分组的普通项末尾。" />
+                        <TextBlock Style="{StaticResource TipText}" Text="• 顶部标签栏可切换「全部 / 各分组」视图，末端「＋」新建分组；置顶内容统一显示在「全部」顶部的置顶区。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 空格预览与悬停预览都支持：悬停无需键盘焦点；空格需窗口有键盘焦点。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 窗口隐藏到托盘时监控暂停、Ctrl+V 也随之暂停；需要「窗口不入镜但继续采集」时，用托盘或 ⋯ 菜单的「后台采集」，窗口再显示即恢复。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 软件未运行期间复制的内容不会自动出现在列表：窗口前台按 Ctrl+V，或用工具栏 / ⋯ / 托盘的「收编当前剪贴板」补收。" />

@@ -5,7 +5,7 @@ using Xunit;
 
 namespace MultiCopy.Tests;
 
-/// <summary>各标签的行构建：置顶区、分组标签、类型筛选、搜索，以及行上的操作开关。</summary>
+/// <summary>各标签的行构建：置顶区、分组标签、搜索，以及行上的操作开关。</summary>
 public sealed class MainViewModelRowTests
 {
     private sealed class Fixture
@@ -48,6 +48,34 @@ public sealed class MainViewModelRowTests
         return new Fixture { Queue = q, Vm = vm, G1 = g1, G2 = g2, U1 = u1, A = a, B = b, Link = link, U = u };
     }
 
+    // ---------- 标签栏结构：只有「全部」+ 各分组 ----------
+
+    [Fact]
+    public void TabBar_ContainsOnlyAllThenGroups()
+    {
+        var f = Create();
+
+        Assert.Equal(new[] { ClipboardTabKind.All, ClipboardTabKind.Group, ClipboardTabKind.Group },
+            f.Vm.Tabs.Select(t => t.Kind));
+        Assert.Equal(new[] { "全部", "G1", "G2" }, f.Vm.Tabs.Select(t => t.Group?.Name ?? t.Title));
+        Assert.All(f.Vm.Tabs, t => Assert.False(t.IsPinnedGroup));
+        Assert.Equal(ClipboardTabKind.All, f.Vm.SelectedTab!.Kind);
+    }
+
+    /// <summary>置顶分组标签带 📌 标记，并随 Groups 的顺序排在普通分组之前。</summary>
+    [Fact]
+    public void TabBar_PinnedGroupCarriesPinMark_AndSortsFirst()
+    {
+        var f = Create();
+        f.Queue.PinGroup(f.G2);
+
+        var tabs = f.Vm.Tabs.ToList();
+        Assert.Equal(new[] { "全部", "G2", "G1" }, tabs.Select(t => t.Group?.Name ?? t.Title));
+        Assert.False(tabs[0].IsPinnedGroup);
+        Assert.True(tabs[1].IsPinnedGroup);
+        Assert.False(tabs[2].IsPinnedGroup);
+    }
+
     [Fact]
     public void AllTab_PinnedSectionUnionsGlobalAndInGroupPinned_EachItemOnce()
     {
@@ -70,15 +98,6 @@ public sealed class MainViewModelRowTests
     }
 
     [Fact]
-    public void PinnedTab_ListsGlobalAndInGroupPinned()
-    {
-        var f = Create();
-        f.Vm.SelectTabCommand.Execute(TabOf(f.Vm, ClipboardTabKind.Pinned));
-
-        Assert.Equal("U*|B*", RowNames(f.Vm));
-    }
-
-    [Fact]
     public void GroupTab_InGroupPinnedStaysFirst()
     {
         var f = Create();
@@ -96,21 +115,6 @@ public sealed class MainViewModelRowTests
     }
 
     [Fact]
-    public void TypeFilterTabs_ShowEveryItemOnce()
-    {
-        var f = Create();
-
-        f.Vm.SelectTabCommand.Execute(TabOf(f.Vm, ClipboardTabKind.TypeText));
-        Assert.Equal("U*|B*|U1|A", RowNames(f.Vm));
-
-        f.Vm.SelectTabCommand.Execute(TabOf(f.Vm, ClipboardTabKind.TypeLink));
-        Assert.Equal("https://example.com", RowNames(f.Vm));
-
-        f.Vm.SelectTabCommand.Execute(TabOf(f.Vm, ClipboardTabKind.TypeImage));
-        Assert.Empty(f.Vm.Rows);
-    }
-
-    [Fact]
     public void Search_FindsInGroupPinnedInsidePinnedSection()
     {
         var f = Create();
@@ -122,16 +126,61 @@ public sealed class MainViewModelRowTests
         Assert.Equal("#置顶|U*|B*|U1|A|https://example.com", RowNames(f.Vm));
     }
 
+    // ---------- 收编后的定位 ----------
+
+    /// <summary>
+    /// 收编进活动分组的新内容：用户此刻在看别的标签（置顶分组）时，定位切回它所在分组的标签，
+    /// 活动分组保持不变——不能为了"看一眼"改掉用户的采集目标。
+    /// </summary>
     [Fact]
-    public void RevealItem_CanLocateInGroupPinnedFromAnotherGroupTab()
+    public void RevealItem_ItemInActiveGroup_SwitchesToItsGroupTab_AndKeepsActiveGroup()
     {
         var f = Create();
-        f.Vm.SelectTabCommand.Execute(f.GroupTab(f.G2));
+        f.Vm.SelectTabCommand.Execute(f.GroupTab(f.G1));
+        var pinnedGroup = f.Queue.AddGroup("P");
+        f.Queue.PinGroup(pinnedGroup);
+        f.Vm.SelectTabCommand.Execute(f.GroupTab(pinnedGroup));
+        Assert.Equal(f.G1.Id, f.Vm.ActiveGroupId);
 
-        f.Vm.RevealItem(f.B);
+        var adopted = Text("adopted");
+        f.Queue.Enqueue(adopted, f.G1.Id);
+        f.Vm.RevealItem(adopted);
 
-        Assert.Same(f.B, f.Vm.SelectedItem);
-        Assert.Equal(ClipboardTabKind.TypeText, f.Vm.SelectedTab!.Kind);
+        Assert.Same(f.GroupTab(f.G1), f.Vm.SelectedTab);
+        Assert.Equal(f.G1.Id, f.Vm.ActiveGroupId);
+        Assert.Same(adopted, f.Vm.SelectedItem);
+    }
+
+    /// <summary>未分组的条目只有「全部」能看到：定位退回「全部」，活动分组本就为空、保持不变。</summary>
+    [Fact]
+    public void RevealItem_UngroupedItem_SwitchesToAllTab()
+    {
+        var f = Create();
+        // 先选分组再点回「全部」：无论之前的状态如何，活动分组确定性地复位为 null
+        f.Vm.SelectTabCommand.Execute(f.GroupTab(f.G1));
+        f.Vm.SelectTabCommand.Execute(TabOf(f.Vm, ClipboardTabKind.All));
+        f.Queue.PinGroup(f.G2);
+        f.Vm.SelectTabCommand.Execute(f.GroupTab(f.G2)); // 看置顶分组不改变活动分组
+        Assert.Null(f.Vm.ActiveGroupId);
+
+        f.Vm.RevealItem(f.U1);
+
+        Assert.Equal(ClipboardTabKind.All, f.Vm.SelectedTab!.Kind);
+        Assert.Null(f.Vm.ActiveGroupId);
+        Assert.Same(f.U1, f.Vm.SelectedItem);
+    }
+
+    /// <summary>条目在当前标签已可见时不切标签。</summary>
+    [Fact]
+    public void RevealItem_AlreadyVisible_DoesNotSwitchTab()
+    {
+        var f = Create();
+        f.Vm.SelectTabCommand.Execute(f.GroupTab(f.G1));
+
+        f.Vm.RevealItem(f.A);
+
+        Assert.Same(f.GroupTab(f.G1), f.Vm.SelectedTab);
+        Assert.Same(f.A, f.Vm.SelectedItem);
     }
 
     [Fact]
@@ -154,7 +203,7 @@ public sealed class MainViewModelRowTests
     // ---------- "来自分组"标记 ----------
 
     [Fact]
-    public void GroupTag_ShowsOnlyForInGroupPinned_InSummaryViews()
+    public void GroupTag_ShowsOnlyForInGroupPinned_OutsideItsOwnGroupTab()
     {
         var f = Create();
 
@@ -164,17 +213,8 @@ public sealed class MainViewModelRowTests
         Assert.Same(f.G1, bAll.Group);
         Assert.False(RowOf(f.Vm, f.U).ShowGroupTag);
 
-        // 「置顶」标签：同样标出
-        f.Vm.SelectTabCommand.Execute(TabOf(f.Vm, ClipboardTabKind.Pinned));
-        Assert.True(RowOf(f.Vm, f.B).ShowGroupTag);
-        Assert.False(RowOf(f.Vm, f.U).ShowGroupTag);
-
         // 它自己分组的标签里：每行都属于该分组，不标
         f.Vm.SelectTabCommand.Execute(f.GroupTab(f.G1));
-        Assert.False(RowOf(f.Vm, f.B).ShowGroupTag);
-
-        // 类型筛选里也不标
-        f.Vm.SelectTabCommand.Execute(TabOf(f.Vm, ClipboardTabKind.TypeText));
         Assert.False(RowOf(f.Vm, f.B).ShowGroupTag);
     }
 
@@ -185,5 +225,21 @@ public sealed class MainViewModelRowTests
         f.Vm.UnpinCommand.Execute(f.B);
 
         Assert.False(RowOf(f.Vm, f.B).ShowGroupTag);
+    }
+
+    // ---------- 编辑入口 ----------
+
+    /// <summary>「编辑…」只对文本项开放（图片项没有可编辑的文本）；置顶的文本项也可以改。</summary>
+    [Fact]
+    public void EditFlag_TextItemsOnly_IncludingPinned()
+    {
+        var f = Create();
+        var img = Image();
+        f.Queue.Enqueue(img);
+
+        Assert.True(RowOf(f.Vm, f.A).CanEdit);
+        Assert.True(RowOf(f.Vm, f.U).CanEdit); // 全局置顶
+        Assert.True(RowOf(f.Vm, f.B).CanEdit); // 组内置顶
+        Assert.False(RowOf(f.Vm, img).CanEdit);
     }
 }

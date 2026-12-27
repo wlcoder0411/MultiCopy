@@ -35,7 +35,7 @@ public sealed class ClipboardQueueFuzzTests
 
         for (int op = 0; op < Operations; op++)
         {
-            int pick = rnd.Next(13);
+            int pick = rnd.Next(14);
             string? failure = Apply(q, vm, rnd, pick);
             Assert.True(failure == null, $"seed={seed} op={op} pick={pick}: {failure}");
 
@@ -118,6 +118,11 @@ public sealed class ClipboardQueueFuzzTests
                 break;
             case 12:
                 if (q.Groups.Count < 4) q.AddGroup("G" + rnd.Next(100));
+                break;
+            case 13: // 原地编辑：只改内容不改结构，所有不变量与行构建都应保持
+                var texts = all.OfType<TextClipboardItem>().ToList();
+                if (texts.Count > 0)
+                    q.EditText(texts[rnd.Next(texts.Count)], "e" + rnd.Next(5));
                 break;
         }
         return null;

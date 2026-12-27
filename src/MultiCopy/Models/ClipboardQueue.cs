@@ -10,8 +10,8 @@ namespace MultiCopy.Models;
 /// 置顶有两种落点，语义一致（不参与自动出队、双击粘贴后保留、跨会话保留）：
 /// - 未分组的项置顶 → 移入 PinnedItems；
 /// - 分组内的项置顶 → **留在原分组**（IsPinned=true，排到组首），不从分组移走——
-///   用户在分组里置顶的内容，在本组标签里仍要能看到；它同时出现在「置顶」标签
-///   与「全部」的置顶区（见 <see cref="EnumeratePinnedItems"/>）。
+///   用户在分组里置顶的内容，在本组标签里仍要能看到；它同时出现在「全部」的置顶区
+///   （见 <see cref="EnumeratePinnedItems"/>）。
 /// 不变量：IsPinned=true 的项只存在于 PinnedItems 或分组的 Items 中，UngroupedItems 里不会有；
 /// 普通分组里置顶项恒排在组首（连续的置顶块）。置顶分组里的项靠分组自身的 IsPinned 表达
 /// 整组置顶，个别项也可以再带 IsPinned（先单项置顶、后整组置顶）。
@@ -79,6 +79,12 @@ public sealed class ClipboardQueue
     /// <summary>查找分组。</summary>
     public ClipboardGroup? FindGroup(string? id) =>
         string.IsNullOrEmpty(id) ? null : Groups.FirstOrDefault(g => g.Id == id);
+
+    /// <summary>条目是否仍在队列的任一集合中（全局置顶 / 未分组 / 各分组）。</summary>
+    private bool ContainsItem(ClipboardItem item)
+        => PinnedItems.Contains(item)
+           || UngroupedItems.Contains(item)
+           || Groups.Any(g => g.Items.Contains(item));
 
     // ---------- 入队 ----------
 
@@ -211,9 +217,7 @@ public sealed class ClipboardQueue
         _recentRemovals.RemoveAt(_recentRemovals.Count - 1);
 
         // 已被重新加入则视为无需撤销，避免重复插入
-        if (PinnedItems.Contains(record.Item)
-            || UngroupedItems.Contains(record.Item)
-            || Groups.Any(g => g.Items.Contains(record.Item)))
+        if (ContainsItem(record.Item))
             return null;
 
         // 原分组还在：回原分组，并恢复删除时的置顶状态（组内置顶项插回分组、仍是组内置顶）
@@ -262,7 +266,7 @@ public sealed class ClipboardQueue
 
     /// <summary>
     /// 按展示顺序枚举全部置顶项：全局置顶 → 组内置顶（按分组顺序，组内按自身顺序）。
-    /// 「置顶」标签、「全部」的置顶区与列表编号共用这一顺序，保证三处一致。
+    /// 「全部」的置顶区与列表编号共用这一顺序，保证两处一致。
     /// </summary>
     public IEnumerable<ClipboardItem> EnumeratePinnedItems()
     {
@@ -306,6 +310,23 @@ public sealed class ClipboardQueue
         }
 
         ClearRemovalHistory();
+        OnChanged();
+        return true;
+    }
+
+    // ---------- 原地编辑 ----------
+
+    /// <summary>
+    /// 原地修改文本条目的内容：位置、置顶状态、分组归属、创建时间与 Id 全部保留。
+    /// "复制 → 发现不合适 → 改一下 → 再粘"是最自然的用法，改完仍排在原位（队列粘贴模式下
+    /// 下一次 Ctrl+V 粘的就是改好的这条）。若换成"删旧插新"，位置与状态都得小心翼翼地复制，
+    /// 置顶 / 分组里的项还会牵动持久化。条目不在队列中或内容未变时不做事，返回 false。
+    /// </summary>
+    public bool EditText(TextClipboardItem item, string? newText)
+    {
+        if (newText == null || newText == item.Text) return false;
+        if (!ContainsItem(item)) return false;
+        item.Text = newText;
         OnChanged();
         return true;
     }
@@ -422,7 +443,7 @@ public sealed class ClipboardQueue
     /// <summary>
     /// 取消置顶。落点与 <see cref="Pin"/> 对称：
     /// - 组内置顶项：留在原分组，回到组内普通项末尾。刻意不跟随 activeGroupId——
-    ///   用户可能在「置顶」标签里取消一个属于别组的项，它应当回到自己原来的分组；
+    ///   用户可能在「全部」的置顶区里取消一个属于别组的项，它应当回到自己原来的分组；
     /// - 全局置顶项：回到活动分组（或未分组）末尾。
     /// </summary>
     public void Unpin(ClipboardItem item, string? activeGroupId = null)

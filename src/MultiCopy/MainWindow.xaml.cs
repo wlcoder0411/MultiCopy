@@ -191,6 +191,14 @@ public partial class MainWindow : Window
         // 焦点在工具栏按钮上时不劫持 Enter/Delete，避免误触发粘贴或删除
         if (Keyboard.FocusedElement is ButtonBase) return;
 
+        // F2：编辑选中的文本条目（资源管理器"重命名"的键位，作为右键「编辑…」的键盘入口）
+        if (e.Key == Key.F2 && _vm.SelectedItem is TextClipboardItem)
+        {
+            _vm.EditItemCommand.Execute(_vm.SelectedItem);
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Enter)
         {
             ActivateSelectedItem();

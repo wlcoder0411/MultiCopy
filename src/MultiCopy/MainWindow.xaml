@@ -55,40 +55,28 @@
              点击经 Tab_Click 处理（拖拽后需抑制误触，见 TabDragMove）；
              仅普通分组标签可拖拽重排（约束判断在 TabDragStart / Tab_DragOver） -->
         <DataTemplate x:Key="TabItemTemplate" DataType="{x:Type vm:ClipboardTab}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <!-- 类型筛选标签之前的分隔线：区分“分组标签”与“视图筛选”两层语义。
-                     折叠时列宽为 0，不影响其他标签排列 -->
-                <Border x:Name="TypeDivider" Grid.Column="0" Width="1" Height="14"
-                        Margin="0,0,6,0" VerticalAlignment="Center"
-                        Background="{DynamicResource BorderBrush}" Opacity="0.8"
-                        Visibility="Collapsed" />
-                <Button x:Name="TabPill" Grid.Column="1" Style="{StaticResource TabPill}"
-                        Click="Tab_Click"
-                        PreviewMouseLeftButtonDown="TabDragStart"
-                        PreviewMouseMove="TabDragMove"
-                        AllowDrop="True"
-                        DragOver="Tab_DragOver"
-                        Drop="Tab_Drop"
-                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
-                    <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPin}"
-                              Width="11" Height="11" Margin="0,0,4,0"
-                              Stroke="{DynamicResource PinBrush}" Fill="{DynamicResource PinBrush}"
-                              Visibility="{Binding ShowPin, Converter={StaticResource Bool2Vis}}" />
-                        <TextBlock VerticalAlignment="Center" Text="{Binding Title}"
-                                   Visibility="{Binding IsGroupTab, Converter={x:Static infra:InverseBoolToVisibilityConverter.Instance}}" />
-                        <TextBlock VerticalAlignment="Center" Text="{Binding Group.Name}"
-                                   Visibility="{Binding IsGroupTab, Converter={StaticResource Bool2Vis}}" />
-                        <Ellipse Width="6" Height="6" Margin="5,0,0,0" VerticalAlignment="Center"
-                                 Fill="{DynamicResource AccentBrush}"
-                                 Visibility="{Binding Group.IsActiveGroup, Converter={StaticResource Bool2Vis}, FallbackValue=Collapsed}" />
-                    </StackPanel>
-                </Button>
-            </Grid>
+            <Button x:Name="TabPill" Style="{StaticResource TabPill}"
+                    Click="Tab_Click"
+                    PreviewMouseLeftButtonDown="TabDragStart"
+                    PreviewMouseMove="TabDragMove"
+                    AllowDrop="True"
+                    DragOver="Tab_DragOver"
+                    Drop="Tab_Drop"
+                    Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
+                <StackPanel Orientation="Horizontal">
+                    <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPin}"
+                          Width="11" Height="11" Margin="0,0,4,0"
+                          Stroke="{DynamicResource PinBrush}" Fill="{DynamicResource PinBrush}"
+                          Visibility="{Binding IsPinnedGroup, Converter={StaticResource Bool2Vis}}" />
+                    <TextBlock VerticalAlignment="Center" Text="{Binding Title}"
+                               Visibility="{Binding IsGroupTab, Converter={x:Static infra:InverseBoolToVisibilityConverter.Instance}}" />
+                    <TextBlock VerticalAlignment="Center" Text="{Binding Group.Name}"
+                               Visibility="{Binding IsGroupTab, Converter={StaticResource Bool2Vis}}" />
+                    <Ellipse Width="6" Height="6" Margin="5,0,0,0" VerticalAlignment="Center"
+                             Fill="{DynamicResource AccentBrush}"
+                             Visibility="{Binding Group.IsActiveGroup, Converter={StaticResource Bool2Vis}, FallbackValue=Collapsed}" />
+                </StackPanel>
+            </Button>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Kind}" Value="Group">
                     <Setter TargetName="TabPill" Property="ContextMenu" Value="{StaticResource TabGroupMenu}" />
@@ -96,10 +84,6 @@
                 <DataTrigger Binding="{Binding IsPinnedGroup}" Value="True">
                     <Setter TargetName="TabPill" Property="ToolTip"
                             Value="置顶分组：内容跨会话保留、不参与自动出队；不接收新复制内容" />
-                </DataTrigger>
-                <!-- 类型筛选固定在分组之后且顺序为 文本→图像→链接，故分隔线挂在第一个类型筛选标签 TypeText 上 -->
-                <DataTrigger Binding="{Binding Kind}" Value="TypeText">
-                    <Setter TargetName="TypeDivider" Property="Visibility" Value="Visible" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -227,9 +211,14 @@
                     Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
                 <Border.ContextMenu>
                     <ContextMenu Opened="ItemContextMenu_Opened">
+                        <MenuItem Header="编辑…"
+                                  ToolTip="修改这条内容：位置、置顶与分组保持不变（F2）"
+                                  Command="{Binding PlacementTarget.Tag.EditItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding PlacementTarget.DataContext.Item, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  Visibility="{Binding PlacementTarget.DataContext.CanEdit, Converter={StaticResource Bool2Vis}}" />
                         <MenuItem x:Name="MoveMenu" Header="移动到分组…"
                                   ToolTip="将此项移到其他分组"
-                                  Visibility="{Binding PlacementTarget.DataContext.CanManage, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource Bool2Vis}}" />
+                                  Visibility="{Binding PlacementTarget.DataContext.CanManage, Converter={StaticResource Bool2Vis}}" />
                         <MenuItem Header="按行拆分为多条"
                                   ToolTip="把多行文本拆成多条，按原位置插入"
                                   Command="{Binding PlacementTarget.Tag.SplitLinesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -315,7 +304,7 @@
                         </TextBlock>
 
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                            <!-- 组内置顶标记：在「置顶」标签 / 「全部」置顶区这类汇总视图里标出它属于哪个分组 -->
+                            <!-- 组内置顶标记：在「全部」置顶区这类汇总视图里标出它属于哪个分组 -->
                             <Border Background="{DynamicResource PinBackgroundBrush}" CornerRadius="4" Padding="5,1"
                                     Margin="0,0,6,0" VerticalAlignment="Center"
                                     ToolTip="置顶于该分组：取消置顶后会回到这个分组的末尾"
@@ -459,7 +448,7 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                            <!-- 组内置顶标记：在「置顶」标签 / 「全部」置顶区这类汇总视图里标出它属于哪个分组 -->
+                            <!-- 组内置顶标记：在「全部」置顶区这类汇总视图里标出它属于哪个分组 -->
                             <Border Background="{DynamicResource PinBackgroundBrush}" CornerRadius="4" Padding="5,1"
                                     Margin="0,0,6,0" VerticalAlignment="Center"
                                     ToolTip="置顶于该分组：取消置顶后会回到这个分组的末尾"
@@ -739,7 +728,7 @@
             </Border>
         </Grid>
 
-        <!-- 标签栏：全部 / 置顶 / 各分组 / 类型筛选 + 新建分组。
+        <!-- 标签栏：全部 / 各分组 + 新建分组。
              标签区可横向滚动（溢出时用滚轮横滚，见 TabScroll_PreviewMouseWheel）；
              「＋」固定在最右侧列，标签再多也始终可见，不会被滚出视口。 -->
         <Grid Grid.Row="2" Margin="12,2,12,4">

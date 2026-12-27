@@ -31,7 +31,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>扁平显示行：区域标题行 + 内容行，直接绑定到 ListBox。</summary>
     public ObservableCollection<ClipboardListEntry> Rows { get; } = new();
 
-    /// <summary>顶部标签栏（全部/置顶/未分组/各分组/类型筛选）。由 RebuildTabs 随队列变化重建。</summary>
+    /// <summary>顶部标签栏（全部 + 各分组）。由 RebuildTabs 随队列变化重建。</summary>
     public ObservableCollection<ClipboardTab> Tabs { get; } = new();
 
     /// <summary>当前选中的标签。仅由 SelectTab（用户点击）与 RebuildTabs（重建恢复）设置。</summary>
@@ -129,7 +129,7 @@ public sealed partial class MainViewModel : ObservableObject
         "• 截图时界面不想入镜：托盘「后台采集」收起窗口但继续采集\n" +
         "• 队列粘贴开启后 Ctrl+V 按序出队；MC 前台时 Ctrl+V 收编剪贴板\n" +
         "• 软件未运行时的复制：前台 Ctrl+V 或点工具栏收编按钮进队列\n" +
-        "• 右键条目：置顶 / 移动到分组 / 按行拆分 / 存入片段库\n" +
+        "• 右键条目：编辑 / 置顶 / 移动到分组 / 按行拆分 / 存入片段库\n" +
         "• 点击分组标签 = 新复制归入该组 · 拖动标签排序 · 右键管理\n" +
         "• 拖动条目导出 · Del 删除 · Esc 清空搜索 / 隐藏窗口";
 
@@ -267,42 +267,25 @@ public sealed partial class MainViewModel : ObservableObject
         if (kind == ClipboardTabKind.Group && (tabGroup == null || _queue.FindGroup(tabGroup.Id) == null))
             kind = ClipboardTabKind.All;
 
-        switch (kind)
+        if (kind == ClipboardTabKind.Group)
         {
-            case ClipboardTabKind.All:
+            AddRows(tabGroup!.Items.Select(i => (i, (ClipboardGroup?)tabGroup)), keyword);
+        }
+        else
+        {
+            // 「全部」：置顶区（全局置顶 + 组内置顶）：有可见项才显示标题；其余内容按展示顺序平铺（不分区，避免页面过长）。
+            // 组内置顶项只在这里出现一次：EnumerateNormalWithGroup 已跳过它们，不会重复成两行。
+            // 行上带上所属分组，汇总视图里才能标出"来自哪个分组"（取消置顶后会回到那里）
+            var pinned = EnumeratePinnedWithGroup()
+                .Where(p => keyword == null || ItemMatches(p.Item, keyword))
+                .ToList();
+            if (pinned.Count > 0)
             {
-                // 置顶区（全局置顶 + 组内置顶）：有可见项才显示标题；其余内容按展示顺序平铺（不分区，避免页面过长）。
-                // 组内置顶项只在这里出现一次：EnumerateNormalWithGroup 已跳过它们，不会重复成两行。
-                // 行上带上所属分组，汇总视图里才能标出"来自哪个分组"（取消置顶后会回到那里）
-                var pinned = EnumeratePinnedWithGroup()
-                    .Where(p => keyword == null || ItemMatches(p.Item, keyword))
-                    .ToList();
-                if (pinned.Count > 0)
-                {
-                    Rows.Add(new ClipboardHeaderRow(ClipboardSectionKind.Pinned, null, "置顶"));
-                    foreach (var (item, group) in pinned)
-                        Rows.Add(new ClipboardItemRow(item, ClipboardSectionKind.Pinned, group));
-                }
-                AddRows(EnumerateNormalWithGroup(), keyword);
-                break;
-            }
-            case ClipboardTabKind.Pinned:
-                // 全局置顶 + 组内置顶（后者仍留在原分组里，这里是跨分组的汇总视图；行上带分组信息供标记）
-                foreach (var (item, group) in EnumeratePinnedWithGroup())
-                {
-                    if (keyword != null && !ItemMatches(item, keyword)) continue;
+                Rows.Add(new ClipboardHeaderRow(ClipboardSectionKind.Pinned, null, "置顶"));
+                foreach (var (item, group) in pinned)
                     Rows.Add(new ClipboardItemRow(item, ClipboardSectionKind.Pinned, group));
-                }
-                break;
-
-            case ClipboardTabKind.Group:
-                AddRows(tabGroup!.Items.Select(i => (i, (ClipboardGroup?)tabGroup)), keyword);
-                break;
-
-            default:
-                // 类型筛选（文本/图像/链接）：跨置顶 + 未分组 + 所有分组
-                AddRows(EnumerateAllWithGroup().Where(p => MatchesTabKind(kind, p.Item)), keyword);
-                break;
+            }
+            AddRows(EnumerateNormalWithGroup(), keyword);
         }
 
         // 4. 选择恢复
@@ -347,22 +330,6 @@ public sealed partial class MainViewModel : ObservableObject
             foreach (var item in g.Items)
                 if (item.IsPinned) yield return (item, g);
     }
-
-    /// <summary>按展示顺序枚举全部项（含置顶）及其所属分组：置顶 → 未分组 → 各分组普通项，与列表编号同一顺序。</summary>
-    private IEnumerable<(ClipboardItem Item, ClipboardGroup? Group)> EnumerateAllWithGroup()
-    {
-        foreach (var pair in EnumeratePinnedWithGroup()) yield return pair;
-        foreach (var pair in EnumerateNormalWithGroup()) yield return pair;
-    }
-
-    /// <summary>类型筛选标签的匹配规则（文本与链接互斥：URL 文本只归「链接」）。</summary>
-    private static bool MatchesTabKind(ClipboardTabKind kind, ClipboardItem item) => kind switch
-    {
-        ClipboardTabKind.TypeText => item is TextClipboardItem t && !t.IsLink,
-        ClipboardTabKind.TypeImage => item is ImageClipboardItem,
-        ClipboardTabKind.TypeLink => item is TextClipboardItem { IsLink: true },
-        _ => true
-    };
 
     /// <summary>把 (条目, 分组) 序列按关键字过滤后加入行列表；行 Kind 按归属推导，保证置顶/分组视觉正确。</summary>
     private void AddRows(IEnumerable<(ClipboardItem Item, ClipboardGroup? Group)> source, string? keyword)
@@ -434,7 +401,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 重建标签栏：全部 → 置顶 → 各分组（Groups 顺序，置顶分组在前）→ 文本/图像/链接智能筛选。
+    /// 重建标签栏：全部 → 各分组（Groups 顺序，置顶分组在前）。
     /// 未分组内容统一由「全部」承载（全局模式下新复制内容本就落入未分组集合）。
     /// 按 TabId 恢复选中；被删分组的选中回退到「全部」。
     /// </summary>
@@ -444,12 +411,8 @@ public sealed partial class MainViewModel : ObservableObject
         Tabs.Clear();
 
         Tabs.Add(new ClipboardTab(ClipboardTabKind.All, "全部"));
-        Tabs.Add(new ClipboardTab(ClipboardTabKind.Pinned, "置顶"));
         foreach (var g in Groups)
             Tabs.Add(new ClipboardTab(g));
-        Tabs.Add(new ClipboardTab(ClipboardTabKind.TypeText, "文本"));
-        Tabs.Add(new ClipboardTab(ClipboardTabKind.TypeImage, "图像"));
-        Tabs.Add(new ClipboardTab(ClipboardTabKind.TypeLink, "链接"));
 
         var selected = previousId == null
             ? Tabs[0]
@@ -462,11 +425,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>按当前标签生成空状态文案（搜索无结果时由 SearchNoResult 分支接管，不走此文案）。</summary>
     private (string Text, string Hint) BuildEmptyStateCopy() => (SelectedTab?.Kind ?? ClipboardTabKind.All) switch
     {
-        ClipboardTabKind.Pinned => ("暂无置顶内容", "右键普通条目选择「置顶」，常驻内容会跨会话保留"),
         ClipboardTabKind.Group => ("该分组暂无内容", "选中此分组标签后，新复制的内容会归入该组"),
-        ClipboardTabKind.TypeText => ("暂无文本内容", "复制文本后会出现在这里"),
-        ClipboardTabKind.TypeImage => ("暂无图像内容", "复制或截图后会出现在这里；选中后按空格可预览大图"),
-        ClipboardTabKind.TypeLink => ("暂无链接内容", "复制 http(s) 链接后会出现在这里"),
         _ => ("暂无复制内容", "在任意应用按 Ctrl+C 收集；软件未运行时复制的内容，按 Ctrl+V 或点顶部收编按钮"),
     };
 
@@ -554,8 +513,10 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>
     /// 收编后的定位：让指定条目可见并选中（配合视图 ScrollIntoView 完成反馈）。
-    /// 当前标签看不到它时切到对应的类型筛选标签——这类标签是纯查看筛选、跨集合显示，
-    /// <see cref="SelectTab"/> 对它们不改变活动分组，避免为「看一眼」劫持用户的采集目标。
+    /// 当前标签看不到它时，优先切到条目所在分组的标签：收编进活动分组的内容走这一条，
+    /// 切过去活动分组不变，不会为「看一眼」改掉用户的采集目标。
+    /// 未分组与全局置顶的条目只有「全部」能看到，退回「全部」（按其常规语义清空活动分组——
+    /// 未分组条目本就对应空活动分组；仅"全局置顶项 + 活动分组非空"这一罕见组合会顺带清掉它）。
     /// 搜索中的先清空关键字，保证条目不被关键字过滤掉。
     /// </summary>
     public void RevealItem(ClipboardItem item)
@@ -563,21 +524,12 @@ public sealed partial class MainViewModel : ObservableObject
         if (IsSearching) SearchText = null; // 触发 RefreshFilterOnly
 
         var kind = SelectedTab?.Kind ?? ClipboardTabKind.All;
-        bool visible = kind switch
-        {
-            ClipboardTabKind.All => true,
-            ClipboardTabKind.Pinned => item.IsPinned,
-            ClipboardTabKind.Group => SelectedTab?.Group?.Items.Contains(item) == true,
-            _ => MatchesTabKind(kind, item),
-        };
+        bool visible = kind == ClipboardTabKind.All
+            || (kind == ClipboardTabKind.Group && SelectedTab?.Group?.Items.Contains(item) == true);
         if (!visible)
         {
-            var tab = item switch
-            {
-                ImageClipboardItem => Tabs.FirstOrDefault(t => t.Kind == ClipboardTabKind.TypeImage),
-                TextClipboardItem { IsLink: true } => Tabs.FirstOrDefault(t => t.Kind == ClipboardTabKind.TypeLink),
-                _ => Tabs.FirstOrDefault(t => t.Kind == ClipboardTabKind.TypeText),
-            };
+            var tab = Tabs.FirstOrDefault(t => t.Kind == ClipboardTabKind.Group && t.Group?.Items.Contains(item) == true)
+                      ?? Tabs.FirstOrDefault(t => t.Kind == ClipboardTabKind.All);
             if (tab != null && !ReferenceEquals(tab, SelectedTab)) SelectTab(tab);
         }
 
@@ -680,6 +632,20 @@ public sealed partial class MainViewModel : ObservableObject
 
     private static bool CanSplitLines(ClipboardItem? item) => item is TextClipboardItem;
 
+    /// <summary>
+    /// 编辑文本条目（右键「编辑…」/ F2）：弹多行编辑框，确定后原地替换内容——
+    /// 位置、置顶与分组都不动，队列里的顺序也不变（见 ClipboardQueue.EditText）。
+    /// 取消或未改动时不做事。
+    /// </summary>
+    [RelayCommand]
+    private void EditItem(ClipboardItem? item)
+    {
+        if (item is not TextClipboardItem text) return;
+        var result = EditTextDialog.Show(Application.Current?.MainWindow, text.Text);
+        if (result == null) return;
+        _queue.EditText(text, result);
+    }
+
     /// <summary>关闭首次使用引导，并持久化「已看过」标记。</summary>
     [RelayCommand]
     private void DismissOnboarding()
@@ -749,8 +715,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>
     /// 切换顶部标签（标签栏点击）。语义映射：
     /// - 分组标签 = 设为活动分组（置顶分组除外：仅查看，不改变采集目标）；
-    /// - 全部 = 清空活动分组（回到全局采集 + 全局 FIFO）；
-    /// - 置顶 / 文本 / 图像 / 链接 = 纯查看筛选，不改变采集目标。
+    /// - 全部 = 清空活动分组（回到全局采集 + 全局 FIFO）。
     /// 退出分组模式的通道 = 点「全部」。
     /// </summary>
     [RelayCommand]

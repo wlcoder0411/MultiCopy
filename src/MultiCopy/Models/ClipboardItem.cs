@@ -58,20 +58,44 @@ public abstract partial class ClipboardItem : ObservableObject
 }
 
 /// <summary>
-/// 文本剪贴板项。Text 创建后不变。
+/// 文本剪贴板项。Text 可经编辑改变（统一走 <see cref="ClipboardQueue.EditText"/>，
+/// 它会触发 Changed 以刷新界面并落盘）；变化时刷新 Preview / IsLink 并递增 <see cref="EditVersion"/>。
 /// </summary>
 public sealed partial class TextClipboardItem : ClipboardItem
 {
-    /// <summary>完整文本内容。</summary>
-    public string Text { get; }
+    /// <summary>完整文本内容。仅编辑时变化，变化时发出属性变更通知。</summary>
+    [ObservableProperty]
+    private string _text = string.Empty;
 
-    /// <summary>是否为链接（单行无空白的 http/https 绝对 URI）。创建时判定，供「链接」标签筛选用。</summary>
-    public bool IsLink { get; }
+    /// <summary>
+    /// 内容修订号：每次 Text 变化递增。App 的持久化指纹包含它——指纹只看 Text.Length 的话，
+    /// 改一个字而长度不变（如改错别字）时，置顶 / 分组里的这次修改会因"指纹没变"而不落盘。
+    /// </summary>
+    public int EditVersion { get; private set; }
+
+    /// <summary>是否为链接（单行无空白的 http/https 绝对 URI）。随 Text 重算，供列表行的链接着色用。</summary>
+    public bool IsLink { get; private set; }
 
     public TextClipboardItem(string text, string sourceApp, DateTime? createdAt = null)
         : base(sourceApp, createdAt)
     {
-        Text = text ?? string.Empty;
+        _text = text ?? string.Empty;
+        RefreshDerived();
+    }
+
+    // ObservableProperty 生成的 Text setter 变化时：刷新派生字段并通知绑定
+    partial void OnTextChanged(string value)
+    {
+        EditVersion++;
+        RefreshDerived();
+        // Preview 的 setter 在基类上是 protected，这里手动发通知让列表行跟着刷新
+        OnPropertyChanged(nameof(Preview));
+        OnPropertyChanged(nameof(IsLink));
+    }
+
+    /// <summary>按当前 Text 重算单行预览与链接标记。</summary>
+    private void RefreshDerived()
+    {
         Preview = BuildPreview(Text);
         IsLink = ComputeIsLink(Text);
     }

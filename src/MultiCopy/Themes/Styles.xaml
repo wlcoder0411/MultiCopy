@@ -208,15 +208,6 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
-        <Style.Triggers>
-            <!-- 类型筛选标签（文本/图像/链接）是次级视图筛选：比分组标签略小、略紧凑 -->
-            <DataTrigger Binding="{Binding IsTypeFilter}" Value="True">
-                <Setter Property="Padding" Value="5,3" />
-                <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
-                <Setter Property="MinHeight" Value="24" />
-                <Setter Property="Margin" Value="0,0,1,0" />
-            </DataTrigger>
-        </Style.Triggers>
     </Style>
 
     <!-- PrimaryButton：强调色填充（对话框确定） -->
