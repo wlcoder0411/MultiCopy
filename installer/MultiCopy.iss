@@ -5,7 +5,7 @@
 ; ============================================================================
 
 #ifndef AppVersion
-  #define AppVersion "8.7"
+  #define AppVersion "8.8"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\publish\win-x64"
