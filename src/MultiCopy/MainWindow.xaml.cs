@@ -40,8 +40,8 @@ public partial class MainWindow : Window
     private bool _suppressNextClick;
     private long _normalClickCooldownUntil;
 
-    // 图像空格预览窗（ShowActivated=False + WS_EX_NOACTIVATE，不抢目标应用焦点）
-    private ImagePreviewWindow? _imagePreview;
+    // 条目预览窗（图像大图 / 文本阅读卡；ShowActivated=False + WS_EX_NOACTIVATE，不抢目标应用焦点）
+    private PreviewWindowBase? _preview;
 
     public MainWindow()
     {
@@ -60,6 +60,8 @@ public partial class MainWindow : Window
         // 会抢占前台，导致 GetForegroundWindow() 返回自身、无法识别用户实际切换的目标窗口。
         Deactivated += (_, _) =>
         {
+            // 切到其他窗口（含打开模态对话框）时关掉预览，避免置顶预览浮层残留在其他应用上方
+            ClosePreview();
             if (_searchActive)
             {
                 // Deactivated 触发时新前台窗口已就绪，记录为粘贴目标
@@ -99,7 +101,7 @@ public partial class MainWindow : Window
                     _searchActive = false;
                     ApplyNoActivate();
                 }
-                CloseImagePreview(); // 预览窗不独立存活，随主窗口隐藏一并关闭
+                ClosePreview(); // 预览窗不独立存活，随主窗口隐藏一并关闭
                 HintPopup.IsOpen = false;
                 SaveWindowState();
                 // 收起窗口是「用户离开」的自然检查点：把前缀序号当前值回写一次
@@ -122,9 +124,9 @@ public partial class MainWindow : Window
             {
                 HintPopup.IsOpen = false;
             }
-            else if (_imagePreview != null)
+            else if (_preview != null)
             {
-                CloseImagePreview();
+                ClosePreview();
             }
             else if (!string.IsNullOrEmpty(SearchBox.Text))
             {
@@ -173,17 +175,17 @@ public partial class MainWindow : Window
             return;
         }
 
-        // 空格：预览选中的图像项（PasteNow 式）。
+        // 空格：预览选中项（图像出大图、文本出阅读卡）。
         // 焦点在搜索框时通常是输入字符，但 Alt+Z 调出窗口后焦点必然落在搜索框——
         // 若一律放行，空格预览在最常用路径下永远无法触发。故搜索框为空时也拦截：
         // 空搜索以空格开头无意义（搜索会 Trim），有内容时仍是正常输入。
-        // 焦点在按钮上时是激活按钮，不拦截；非图像项保持系统默认行为。
+        // 焦点在按钮上时是激活按钮，不拦截。
         if (e.Key == Key.Space
             && (!searchFocused || !searchHasText)
             && Keyboard.FocusedElement is not ButtonBase
-            && _vm.SelectedItem is ImageClipboardItem previewTarget)
+            && _vm.SelectedItem is { } previewTarget)
         {
-            ToggleImagePreview(previewTarget);
+            TogglePreview(previewTarget);
             e.Handled = true;
             return;
         }
@@ -194,6 +196,7 @@ public partial class MainWindow : Window
         // F2：编辑选中的文本条目（资源管理器"重命名"的键位，作为右键「编辑…」的键盘入口）
         if (e.Key == Key.F2 && _vm.SelectedItem is TextClipboardItem)
         {
+            ClosePreview(); // 避免置顶预览压在编辑对话框上
             _vm.EditItemCommand.Execute(_vm.SelectedItem);
             e.Handled = true;
             return;
@@ -266,12 +269,18 @@ public partial class MainWindow : Window
         if (_vm?.SelectedEntry != null)
             ResultsList.ScrollIntoView(_vm.SelectedEntry);
 
-        // 预览窗跟随选择：切到其他图像换大图，切到非图像项则关闭
-        if (_imagePreview == null) return;
-        if (_vm?.SelectedItem is ImageClipboardItem imageItem)
-            _imagePreview.SetItem(imageItem);
-        else
-            CloseImagePreview();
+        // 预览窗跟随键盘选择（仅非悬停预览；悬停预览完全由鼠标驱动，不随选中变化跳动）。
+        // 延迟到 DataBind 优先级合并读取最终选中项：RebuildRows 的 Rows.Clear 会让 SelectedEntry
+        // 瞬时经过 null，同步响应会把空格预览误关掉。
+        if (_preview == null || _previewOpenedByHover) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_preview == null || _previewOpenedByHover) return;
+            if (_vm?.SelectedItem is { } selectedItem)
+                OpenPreview(selectedItem, openedByHover: false, anchorTop: _preview.Top + _preview.Height / 2);
+            else
+                ClosePreview();
+        }, DispatcherPriority.DataBind);
     }
 
     // ---------- 支持作者：溢出菜单触发弹窗 ----------
@@ -359,6 +368,7 @@ public partial class MainWindow : Window
     // ---------- 设置：点击齿轮按钮弹出设置对话框 ----------
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
+        ClosePreview(); // 预览卡置顶，先关掉避免压在设置对话框上
         var app = Application.Current as App;
         if (app?.HotkeyService != null)
             SettingsDialog.Show(this, app.HotkeyService);
@@ -471,9 +481,9 @@ public partial class MainWindow : Window
     /// </summary>
     public bool EnterBackgroundCapture()
     {
-        // 先收掉主窗口自己的浮层（图像预览、提示气泡）：它们不属于"其他窗口"，
+        // 先收掉主窗口自己的浮层（条目预览、提示气泡）：它们不属于"其他窗口"，
         // 关掉即可，不该因此拒绝进入
-        CloseImagePreview();
+        ClosePreview();
         HintPopup.IsOpen = false;
 
         // 只要有其他可见的本程序窗口（设置 / 片段库 / 帮助…）就拒绝：
@@ -482,8 +492,8 @@ public partial class MainWindow : Window
         foreach (Window w in Application.Current.Windows)
         {
             if (ReferenceEquals(w, this)) continue;
-            // 图像预览与片段速取窗都是瞬态浮层（失焦/移动即关），不该因它们拒绝进入
-            if (w is ImagePreviewWindow or SnippetPaletteWindow) continue;
+            // 预览窗与片段速取窗都是瞬态浮层（失焦/移动即关），不该因它们拒绝进入
+            if (w is PreviewWindowBase or SnippetPaletteWindow) continue;
             if (w.IsVisible) return false;
         }
 
@@ -740,7 +750,7 @@ public partial class MainWindow : Window
         }
 
         _normalClickCooldownUntil = Environment.TickCount64 + 300;
-        CloseImagePreview(); // 鼠标粘贴即完成"看完再粘"，预览随条目出队关闭（键盘路径保留跟随下一项）
+        ClosePreview(); // 鼠标粘贴即完成"看完再粘"，预览随条目出队关闭（键盘路径保留跟随下一项）
         _vm.PasteNormalItem(item);
     }
 
@@ -769,7 +779,7 @@ public partial class MainWindow : Window
                     (Application.Current as App)?.Tray?.ShowPasteBlockedTip();
                     return;
                 }
-                CloseImagePreview();
+                ClosePreview();
                 _vm.PastePinnedItem(row.Item);
                 return;
             }
@@ -981,42 +991,64 @@ public partial class MainWindow : Window
         _vm.MoveGroup(sourceTab.Group!, targetTab.Group!, before);
     }
 
-    // ---------- 图像预览：空格 / 悬停 两条路径共用一个预览窗 ----------
-    /// <summary>开/关选中图像项的大图预览（空格键路径）。预览窗不抢焦点，目标应用的键盘焦点不受影响。</summary>
-    private void ToggleImagePreview(ImageClipboardItem item)
+    // ---------- 条目预览：空格 / 悬停 两条路径共用（图像走大图预览窗，文本走侧边阅读卡） ----------
+    /// <summary>开/关选中项预览（空格键路径）。预览窗不抢焦点，目标应用的键盘焦点不受影响。</summary>
+    private void TogglePreview(ClipboardItem item)
     {
-        if (_imagePreview != null)
+        if (_preview != null)
         {
-            CloseImagePreview();
+            ClosePreview();
             return;
         }
         OpenPreview(item, openedByHover: false);
     }
 
+    private static PreviewWindowBase CreatePreviewWindow(ClipboardItem item) => item switch
+    {
+        ImageClipboardItem => new ImagePreviewWindow(),
+        _ => new TextPreviewWindow(),
+    };
+
     /// <summary>
-    /// 打开或更新预览窗。openedByHover=true 时预览跟随鼠标（移开图片行即关）；
+    /// 打开或更新预览窗。openedByHover=true 时预览跟随鼠标（移开内容行即延迟关闭，允许移入预览窗）；
     /// false 时空格/Esc 关闭，选择变化时跟随切换。
     /// anchorTop：垂直锚点（悬停=指针处，让预览贴着正在看的那一行；空格=null 落主窗顶部）。
-    /// 每次都重新按槽位放置：图片尺寸随内容变化，变大的图不能挤进主窗口覆盖按钮。
+    /// 每次都重新按槽位放置：图片尺寸、文本行数随条目变化，都不能挤进主窗口覆盖按钮。
     /// </summary>
-    private void OpenPreview(ImageClipboardItem item, bool openedByHover, double? anchorTop = null)
+    private void OpenPreview(ClipboardItem item, bool openedByHover, double? anchorTop = null)
     {
+        // 鼠标在图像行与文本行之间切换时，关旧预览窗只关窗口本身，不能走 ClosePreview()
+        // 把 _hoverItem 与悬停标记一并清掉——否则新窗会以“非悬停态”残留，移开鼠标也不关。
+        if (_preview != null && !_preview.Supports(item))
+            ClosePreviewWindowOnly();
+
         _previewOpenedByHover = openedByHover;
-        if (_imagePreview == null)
+
+        if (_preview == null)
         {
-            _imagePreview = new ImagePreviewWindow { IsHoverPreview = openedByHover };
-            _imagePreview.SetItem(item);
-            _imagePreview.PlaceNear(this, anchorTop);
-            // 悬停模式：鼠标移入预览窗可细看；离开预览窗且不在图片行上时延迟关闭
-            _imagePreview.HoverExited += (_, _) => ScheduleHoverPreviewClose();
-            _imagePreview.Closed += (_, _) => _imagePreview = null;
-            _imagePreview.Show();
+            var win = CreatePreviewWindow(item);
+            win.IsHoverPreview = openedByHover;
+            win.SetContent(item);
+            // 悬停模式：鼠标移入预览窗可细看；离开预览窗且不在内容行上时延迟关闭
+            win.HoverExited += (_, _) => ScheduleHoverPreviewClose();
+            win.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_preview, win))
+                {
+                    _preview = null;
+                    // 用户直接点预览卡右上角 X 关闭：复位悬停模式标记，避免后续误判
+                    _previewOpenedByHover = false;
+                }
+            };
+            _preview = win;
+            win.PlaceNear(this, anchorTop);
+            win.Show();
         }
         else
         {
-            _imagePreview.IsHoverPreview = openedByHover;
-            _imagePreview.SetItem(item);
-            _imagePreview.PlaceNear(this, anchorTop);
+            _preview.IsHoverPreview = openedByHover;
+            _preview.SetContent(item);
+            _preview.PlaceNear(this, anchorTop);
         }
     }
 
@@ -1039,18 +1071,25 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>关闭图像预览窗并复位悬停状态（Esc/空格、鼠标移开、粘贴、主窗口隐藏或关闭时调用）。</summary>
-    private void CloseImagePreview()
+    /// <summary>仅关闭当前预览窗口实例，不改动悬停状态与计时器（供跨类型换窗内部调用）。</summary>
+    private void ClosePreviewWindowOnly()
+    {
+        var win = _preview;
+        _preview = null;
+        win?.Close();
+    }
+
+    /// <summary>关闭预览窗并复位悬停状态（Esc/空格、鼠标移开、粘贴、主窗口隐藏或关闭时调用）。</summary>
+    private void ClosePreview()
     {
         _hoverPreviewTimer?.Stop();
         _hoverCloseTimer?.Stop();
         _hoverItem = null;
         _previewOpenedByHover = false;
-        _imagePreview?.Close();
-        _imagePreview = null;
+        ClosePreviewWindowOnly();
     }
 
-    // ---------- 图像行悬停预览（鼠标主路径，无需选中/焦点/键盘） ----------
+    // ---------- 条目行悬停预览（鼠标主路径，无需选中/焦点/键盘） ----------
     // 关键：不在行模板上挂 MouseEnter/Leave。队列每次变化都会 RebuildRows（Rows.Clear + 重填），
     // ListBox 的行容器（虚拟化 Recycling）被回收重建；鼠标静止时 WPF 不会给新容器补发
     // MouseEnter，且旧容器已脱离可视化树（IsMouseOver=false），计时器 Tick 的兜底校验
@@ -1058,7 +1097,7 @@ public partial class MainWindow : Window
     // 改为在 ListBox 层按指针位置做命中测试：容器怎么重建都能重新识别到目标行。
     private DispatcherTimer? _hoverPreviewTimer;
     private DispatcherTimer? _hoverCloseTimer;
-    private ImageClipboardItem? _hoverItem;
+    private ClipboardItem? _hoverItem;
     private bool _previewOpenedByHover;
     private const int HoverPreviewDelayMs = 500;
     private const int HoverCloseDelayMs = 220;
@@ -1084,7 +1123,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 按鼠标当前位置命中测试，更新悬停预览目标。鼠标不在图片行上时清空并延迟关闭悬停预览。
+    /// 按鼠标当前位置命中测试，更新悬停预览目标。鼠标不在内容行上时清空并延迟关闭悬停预览。
     /// </summary>
     private void RefreshHoverFromPointer()
     {
@@ -1095,38 +1134,37 @@ public partial class MainWindow : Window
             return;
         }
 
-        var img = HitTestImageRow(Mouse.GetPosition(ResultsList));
-        if (img == null)
+        var item = HitTestPreviewItem(Mouse.GetPosition(ResultsList));
+        if (item == null)
         {
             ClearHoverTarget();
             return;
         }
 
         _hoverCloseTimer?.Stop();
-        if (ReferenceEquals(_hoverItem, img))
+        if (ReferenceEquals(_hoverItem, item))
         {
             // 同一行：预览已打开则保持；未打开则确保计时器在跑（容器重建后恢复的关键）
-            if (_imagePreview != null) return;
+            if (_preview != null) return;
             if (_hoverPreviewTimer?.IsEnabled != true) StartHoverTimer();
             return;
         }
 
-        _hoverItem = img;
-        if (_imagePreview != null)
+        _hoverItem = item;
+        if (_preview != null)
         {
-            OpenPreview(img, openedByHover: true, anchorTop: GetMouseScreenTop()); // 预览已开：立即切换内容
+            OpenPreview(item, openedByHover: true, anchorTop: GetMouseScreenTop()); // 预览已开：立即切换内容
             return;
         }
         StartHoverTimer();
     }
 
     /// <summary>
-    /// 命中测试：指针下的元素向上找到内容行，仅图片行返回有效项。
+    /// 命中测试：指针下的元素向上找到内容行，返回其条目（文本或图片）。
     /// 行内交互控件（删除/置顶按钮等）不算预览目标：指针落在按钮上是"要操作"，
-    /// 不是"要偷看"——若照样触发预览，预览窗会与按钮争抢指针（遮挡删除按钮
-    /// 导致点不到，是本修复的根因之一）。
+    /// 不是"要偷看"——若照样触发预览，预览窗会与按钮争抢指针（遮挡删除按钮）。
     /// </summary>
-    private ImageClipboardItem? HitTestImageRow(Point p)
+    private ClipboardItem? HitTestPreviewItem(Point p)
     {
         if (p.X < 0 || p.Y < 0 || p.X > ResultsList.ActualWidth || p.Y > ResultsList.ActualHeight)
             return null;
@@ -1136,7 +1174,7 @@ public partial class MainWindow : Window
         {
             if (hit is ButtonBase) return null;
             if (hit is FrameworkElement fe && fe.DataContext is ClipboardItemRow row)
-                return row.Item as ImageClipboardItem;
+                return row.Item;
             hit = VisualTreeHelper.GetParent(hit);
         }
         return null;
@@ -1162,23 +1200,23 @@ public partial class MainWindow : Window
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (_hoverItem is not ImageClipboardItem img) return;
+            if (_hoverItem is not { } item) return;
             if (Mouse.LeftButton == MouseButtonState.Pressed || Mouse.RightButton == MouseButtonState.Pressed) return;
             // 停留期间列表可能已重建 / 指针已移走：以当前命中结果为准，不依赖旧容器
             if (!ResultsList.IsMouseOver
-                || !ReferenceEquals(HitTestImageRow(Mouse.GetPosition(ResultsList)), img)) return;
-            OpenPreview(img, openedByHover: true, anchorTop: GetMouseScreenTop());
+                || !ReferenceEquals(HitTestPreviewItem(Mouse.GetPosition(ResultsList)), item)) return;
+            OpenPreview(item, openedByHover: true, anchorTop: GetMouseScreenTop());
         };
         return timer;
     }
 
     /// <summary>
     /// 延迟关闭悬停预览：留给鼠标移入预览窗的时间，避免预览窗贴近主窗口时
-    /// "移出图片行→立即关闭→指针落回图片行→重开"的闪烁。
+    /// "移出内容行→立即关闭→指针落回内容行→重开"的闪烁。
     /// </summary>
     private void ScheduleHoverPreviewClose()
     {
-        if (_imagePreview == null || !_previewOpenedByHover) return;
+        if (_preview == null || !_previewOpenedByHover) return;
         _hoverCloseTimer ??= CreateHoverCloseTimer();
         _hoverCloseTimer.Stop();
         _hoverCloseTimer.Start();
@@ -1190,11 +1228,11 @@ public partial class MainWindow : Window
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (_imagePreview == null || !_previewOpenedByHover) return;
-            if (_imagePreview.IsMouseOver) return; // 鼠标已移入预览窗：保持打开
+            if (_preview == null || !_previewOpenedByHover) return;
+            if (_preview.IsMouseOver) return; // 鼠标已移入预览窗：保持打开
             if (ResultsList.IsMouseOver
-                && HitTestImageRow(Mouse.GetPosition(ResultsList)) != null) return; // 又回到图片行
-            CloseImagePreview();
+                && HitTestPreviewItem(Mouse.GetPosition(ResultsList)) != null) return; // 又回到内容行
+            ClosePreview();
         };
         return timer;
     }
@@ -1374,12 +1412,12 @@ public partial class MainWindow : Window
         if (app != null && !app.ForceExit)
         {
             e.Cancel = true;
-            CloseImagePreview();
+            ClosePreview();
             Hide(); // 最小化到托盘（Hide 内部会保存窗口状态）
         }
         else
         {
-            CloseImagePreview();
+            ClosePreview();
             SaveWindowState();
         }
     }

@@ -1,0 +1,60 @@
+<views:PreviewWindowBase x:Class="MultiCopy.Views.TextPreviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:MultiCopy.Views"
+        Title="文本预览"
+        Width="420" Height="260"
+        MinWidth="160" MinHeight="96"
+        ShowActivated="False"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        WindowStyle="None"
+        WindowStartupLocation="Manual"
+        Background="{DynamicResource BackgroundBrush}"
+        Foreground="{DynamicResource ForegroundBrush}">
+    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- 标题栏：按住可拖动；关闭按钮不抢键盘焦点 -->
+            <DockPanel x:Name="HeaderPanel" Grid.Row="0" Margin="12,8,8,2" Background="Transparent"
+                       MouseLeftButtonDown="Caption_MouseLeftButtonDown">
+                <Button DockPanel.Dock="Right" Style="{DynamicResource GhostButton}" Padding="4"
+                        Focusable="False"
+                        ToolTip="关闭预览"
+                        AutomationProperties.Name="关闭文本预览"
+                        Click="Close_Click">
+                    <Path Style="{DynamicResource IconStyle}" Data="{DynamicResource IconClose}" Width="14" Height="14" />
+                </Button>
+                <TextBlock VerticalAlignment="Center" Text="文本预览（滚轮细读 · 移开或点 × 关闭）"
+                           FontSize="{DynamicResource FontSizeCaption}"
+                           Foreground="{DynamicResource ForegroundDimBrush}" />
+            </DockPanel>
+
+            <!-- 正文：纯阅读文本（不可选中、无右键菜单），自动换行；ScrollViewer 支持鼠标悬停滚轮滚动。
+                 不用可选中 TextBox 的原因：NOACTIVATE 下 Ctrl+C 会发给外部前台应用，而右键菜单复制
+                 会把选中的片段当作新复制吸回队列——纯阅读卡只做展示，避免与采集管线冲突。 -->
+            <ScrollViewer x:Name="BodyScroll" Grid.Row="1" Margin="12,4"
+                          Focusable="False"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+                <TextBlock x:Name="ContentText"
+                           TextWrapping="Wrap"
+                           LineHeight="20"
+                           FontSize="{DynamicResource FontSizeBody}"
+                           Foreground="{DynamicResource ForegroundBrush}" />
+            </ScrollViewer>
+
+            <!-- 元信息：来源 · 字数 · 行数 -->
+            <TextBlock x:Name="InfoText" Grid.Row="2" Margin="12,2,12,8"
+                       HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       FontSize="{DynamicResource FontSizeCaption}"
+                       Foreground="{DynamicResource ForegroundDimBrush}" />
+        </Grid>
+    </Border>
+</views:PreviewWindowBase>

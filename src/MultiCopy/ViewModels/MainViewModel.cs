@@ -109,13 +109,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     // 顶部提示为单行（超出省略），保留最常用 + 最不易发现的操作；完整快捷键见帮助对话框。
     private const string IdleOperationHint =
-        "↑↓ 选择 · Enter 粘贴 · 空格预览图像 · Ctrl+Z 撤销";
+        "↑↓ 选择 · Enter 粘贴 · 空格预览 · Ctrl+Z 撤销";
 
     private const string ModeOnOperationHint =
-        "Ctrl+V 按序出队 · ↑↓ 选择 · Enter 粘贴 · 空格预览图像";
+        "Ctrl+V 按序出队 · ↑↓ 选择 · Enter 粘贴 · 空格预览";
 
     private const string UndoOperationHint =
-        "可撤销上一步 · Ctrl+Z 撤销 · 空格预览图像";
+        "可撤销上一步 · Ctrl+Z 撤销 · 空格预览";
 
     private const string EmptyOperationHint =
         "Ctrl+C 收集内容 · Alt+Z 调出 · 悬停图片可预览大图 · 点击查看说明";
@@ -389,7 +389,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>
     /// 生成顶部单行操作提示：按 队列空 / 可撤销 / 队列粘贴模式 选择最相关的一条。
-    /// 空格预览图像与悬停预览在所有常用路径的文案中均可见。
+    /// 空格预览与悬停预览在所有常用路径的文案中均可见。
     /// </summary>
     private void UpdateOperationHint()
     {

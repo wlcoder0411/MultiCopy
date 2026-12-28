@@ -287,8 +287,9 @@
                                    FontSize="{StaticResource FontSizeCaption}"
                                    Text="{Binding Item.DisplayIndex}" />
 
+                        <!-- 长文本预览由主窗口悬停预览窗（TextPreviewWindow）承担，不再用原生 ToolTip 避免单行拉满全屏 -->
                         <TextBlock Grid.Column="1" VerticalAlignment="Center" Margin="4,0,8,0"
-                                   Text="{Binding Item.Preview}" ToolTip="{Binding Item.Text}"
+                                   Text="{Binding Item.Preview}"
                                    TextTrimming="CharacterEllipsis" TextWrapping="NoWrap">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">

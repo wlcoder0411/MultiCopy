@@ -154,6 +154,7 @@ public sealed class CrashGuardTests
                 new MainWindow();
                 new HelpDialog();
                 new ImagePreviewWindow();
+                new TextPreviewWindow();
                 new SnippetManagerWindow(snippets, paste);
                 new SnippetPaletteWindow(snippets, paste);
             }
