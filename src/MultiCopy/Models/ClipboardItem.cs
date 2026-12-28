@@ -43,6 +43,10 @@ public abstract partial class ClipboardItem : ObservableObject
     [ObservableProperty]
     private int _displayIndex;
 
+    /// <summary>多选批量移动模式的勾选状态（纯内存 UI 状态，不持久化；退出多选或移动完成后清空）。</summary>
+    [ObservableProperty]
+    private bool _isCheckedForBatch;
+
     /// <summary>相对复制时间（空串 / 3 分钟前 / 昨天），由 ViewModel 定时刷新；刚复制时为空串不显示。</summary>
     [ObservableProperty]
     private string _relativeTime = string.Empty;

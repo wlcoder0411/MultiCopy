@@ -103,6 +103,10 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private bool _showOnboarding;
 
+    /// <summary>是否处于多选批量移动模式（模式下左键单击只勾选不粘贴，禁用拖拽导出与悬停预览）。</summary>
+    [ObservableProperty]
+    private bool _isMultiSelectMode;
+
     /// <summary>顶部动态操作提示（单行显示，完整说明见帮助对话框）。</summary>
     [ObservableProperty]
     private string _operationHint = IdleOperationHint;
@@ -126,7 +130,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     public string FeatureHint { get; } =
         "• Alt+S 片段速取 · 悬停图片预览 · 单击粘贴 / 双击置顶保留\n" +
-        "• 截图时界面不想入镜：托盘「后台采集」收起窗口但继续采集\n" +
+
         "• 队列粘贴开启后 Ctrl+V 按序出队；MC 前台时 Ctrl+V 收编剪贴板\n" +
         "• 软件未运行时的复制：前台 Ctrl+V 或点工具栏收编按钮进队列\n" +
         "• 右键条目：编辑 / 置顶 / 移动到分组 / 按行拆分 / 存入片段库\n" +
@@ -234,7 +238,14 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnIsMonitoringChanged(bool value) => _state.IsMonitoring = value;
 
     private void OnQueueChanged(object? sender, EventArgs e)
-        => RefreshAll(advanceIfMissing: true);
+    {
+        // 外部变更（新入队置顶、删组改置顶状态等）可能让已勾选条目不再满足普通项条件，先剪掉再刷新计数
+        foreach (var item in _queue.EnumerateIndexedItems())
+            if (item.IsCheckedForBatch && !CanBatchMove(item))
+                item.IsCheckedForBatch = false;
+        RefreshAll(advanceIfMissing: true);
+        RefreshBatchSummary();
+    }
 
     partial void OnSearchTextChanged(string? value)
         => RefreshFilterOnly();
@@ -385,6 +396,7 @@ public sealed partial class MainViewModel : ObservableObject
         var (emptyText, emptyHint) = BuildEmptyStateCopy();
         EmptyStateText = emptyText;
         EmptyStateHint = emptyHint;
+        RefreshBatchSummary();
     }
 
     /// <summary>
@@ -393,6 +405,11 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     private void UpdateOperationHint()
     {
+        if (IsMultiSelectMode)
+        {
+            OperationHint = "多选模式：单击勾选普通项（可先搜索分批勾），点上方「移动到分组」批量归类，Esc 退出";
+            return;
+        }
         OperationHint = _queue.IsEmpty
             ? EmptyOperationHint
             : CanUndo
@@ -565,19 +582,21 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void Pin(ClipboardItem? item)
     {
+        if (IsMultiSelectMode) return;
         if (item != null) _queue.Pin(item);
     }
 
     [RelayCommand]
     private void Unpin(ClipboardItem? item)
     {
+        if (IsMultiSelectMode) return;
         if (item != null) _queue.Unpin(item, _state.ActiveGroupId);
     }
 
     [RelayCommand]
     private void DeleteItem(ClipboardItem? item)
     {
-        if (item == null) return;
+        if (IsMultiSelectMode || item == null) return;
         if (item.IsPinned) _queue.RemovePinned(item);
         else _queue.RemoveNormal(item);
     }
@@ -586,7 +605,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void ClearNormal()
     {
         // 普通队列清空会连带清空撤销栈（防旧项倒灌），误触不可恢复，需二次确认
-        if (_queue.NormalCount == 0) return;
+        if (IsMultiSelectMode || _queue.NormalCount == 0) return;
         if (!Views.ConfirmDialog.Show(System.Windows.Application.Current.MainWindow, "清空普通队列",
                 $"确定要清空普通队列的全部 {_queue.NormalCount} 条内容吗？此操作不可撤销。", "清空", danger: true))
             return;
@@ -600,6 +619,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void UndoLastRemoval()
     {
+        if (IsMultiSelectMode) return;
         var restored = _queue.UndoLastRemoval();
         if (restored != null)
             SelectItem(restored);
@@ -727,14 +747,18 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var t in Tabs)
             t.IsSelected = ReferenceEquals(t, tab);
 
-        switch (tab.Kind)
+        // 多选模式里切标签只为看别的分组方便勾选，不改用户原本的采集目标（ActiveGroupId）
+        if (!IsMultiSelectMode)
         {
-            case ClipboardTabKind.All:
-                _state.ActiveGroupId = null;
-                break;
-            case ClipboardTabKind.Group when tab.Group is { IsPinned: false } g:
-                _state.ActiveGroupId = g.Id;
-                break;
+            switch (tab.Kind)
+            {
+                case ClipboardTabKind.All:
+                    _state.ActiveGroupId = null;
+                    break;
+                case ClipboardTabKind.Group when tab.Group is { IsPinned: false } g:
+                    _state.ActiveGroupId = g.Id;
+                    break;
+            }
         }
         RefreshActiveGroupFlags();
         // 切换标签只改过滤范围，结构未变 → 走轻量路径
@@ -780,6 +804,90 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>普通项右键"移动到分组"：移到目标分组（视图调用，因需动态构建子菜单）。</summary>
     public void MoveItem(ClipboardItem item, string? targetGroupId) => _queue.MoveItem(item, targetGroupId);
+
+    // ---------- 多选批量移动到分组 ----------
+
+    public bool IsNormalMode => !IsMultiSelectMode;
+
+    public int CheckedBatchCount => _queue.EnumerateIndexedItems().Count(i => i.IsCheckedForBatch && CanBatchMove(i));
+
+    private int VisibleCheckedBatchCount
+        => Rows.OfType<ClipboardItemRow>().Count(r => r.Item.IsCheckedForBatch && CanBatchMove(r.Item));
+
+    public string BatchCountText
+    {
+        get
+        {
+            int total = CheckedBatchCount;
+            int visible = VisibleCheckedBatchCount;
+            return visible != total ? $"已选 {total} 项（本页 {visible} 项）" : $"已选 {total} 项";
+        }
+    }
+    public bool HasBatchChecked => CheckedBatchCount > 0;
+
+    partial void OnIsMultiSelectModeChanged(bool value)
+    {
+        if (!value) ClearBatchCheckFlags();
+        OnPropertyChanged(nameof(IsNormalMode));
+        RefreshBatchSummary();
+        UpdateOperationHint();
+    }
+
+    private void ClearBatchCheckFlags()
+    {
+        foreach (var item in _queue.EnumerateIndexedItems())
+            item.IsCheckedForBatch = false;
+    }
+
+    private void RefreshBatchSummary()
+    {
+        OnPropertyChanged(nameof(CheckedBatchCount));
+        OnPropertyChanged(nameof(BatchCountText));
+        OnPropertyChanged(nameof(HasBatchChecked));
+    }
+
+    /// <summary>是否可被多选批量移动：仅未置顶且不在置顶分组内的普通项（与行上的 CanManage 一致）。</summary>
+    public bool CanBatchMove(ClipboardItem item) => !IsKeepAfterPaste(item);
+
+    [RelayCommand]
+    private void EnterMultiSelect(ClipboardItem? item)
+    {
+        ClearBatchCheckFlags();
+        IsMultiSelectMode = true;
+        if (item != null && CanBatchMove(item))
+            item.IsCheckedForBatch = true;
+        RefreshBatchSummary();
+    }
+
+    [RelayCommand]
+    private void ExitMultiSelect() => IsMultiSelectMode = false;
+
+    /// <summary>切换条目勾选（仅多选模式且可移动项生效），返回勾选后的状态。</summary>
+    public bool ToggleBatchItem(ClipboardItem? item)
+    {
+        if (!IsMultiSelectMode || item == null || !CanBatchMove(item)) return false;
+        item.IsCheckedForBatch = !item.IsCheckedForBatch;
+        RefreshBatchSummary();
+        return item.IsCheckedForBatch;
+    }
+
+    /// <summary>全选当前列表可见范围内（含搜索过滤后）的全部可移动普通项。</summary>
+    public void SelectAllVisibleBatch()
+    {
+        if (!IsMultiSelectMode) return;
+        foreach (var item in Rows.OfType<ClipboardItemRow>().Select(r => r.Item).Distinct().ToList())
+            if (CanBatchMove(item)) item.IsCheckedForBatch = true;
+        RefreshBatchSummary();
+    }
+
+    /// <summary>把当前勾选的普通项批量移动到目标分组（null=未分组），完成后退出多选模式。返回实际移动条数。</summary>
+    public int MoveCheckedBatchToGroup(string? targetGroupId)
+    {
+        var checkedItems = _queue.EnumerateIndexedItems().Where(i => i.IsCheckedForBatch).ToList();
+        int moved = checkedItems.Count == 0 ? 0 : _queue.MoveItems(checkedItems, targetGroupId);
+        ExitMultiSelect();
+        return moved;
+    }
 
     /// <summary>拖拽分组标签重排：source 移到 target 之前/之后（视图调用，约束由队列层保证）。</summary>
     public void MoveGroup(ClipboardGroup source, ClipboardGroup target, bool beforeTarget)

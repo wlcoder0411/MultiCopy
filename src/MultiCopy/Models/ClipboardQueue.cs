@@ -365,6 +365,54 @@ public sealed class ClipboardQueue
         OnChanged();
     }
 
+    /// <summary>
+    /// 批量移动普通项到目标分组（targetGroupId=null 或分组不存在时移到未分组，与 MoveItem 一致）。
+    /// 规则：跳过置顶项与置顶分组内项；已在目标集合中的项原地不动（不重排、不计入移动数）；
+    /// 其余项按界面展示顺序（编号顺序）依次追加到目标集合末尾，保持相对顺序。
+    /// 整批只做一次移除与一次添加，最后只触发一次 Changed（合并 UI 重建与落盘）。
+    /// 与单项移动一样不写入撤销栈。返回实际移动的条目数。
+    /// </summary>
+    public int MoveItems(IEnumerable<ClipboardItem> items, string? targetGroupId)
+    {
+        var wanted = new HashSet<ClipboardItem>(items);
+        if (wanted.Count == 0) return 0;
+
+        var targetGroup = FindGroup(targetGroupId);
+        // 不接收移入置顶分组的目标：置顶分组里的普通项不参与出队且移不出来，移进去会“卡住”
+        if (targetGroup is { IsPinned: true }) return 0;
+        var targetItems = targetGroup?.Items ?? UngroupedItems;
+
+        var movable = new List<ClipboardItem>();
+        foreach (var it in EnumerateIndexedItems())
+        {
+            if (!wanted.Contains(it) || it.IsPinned || IsInPinnedGroup(it)) continue;
+            if (targetItems.Contains(it)) continue; // 已在目标位置，避免无谓地挪到末尾
+            movable.Add(it);
+        }
+        if (movable.Count == 0) return 0;
+
+        foreach (var it in movable)
+        {
+            if (!UngroupedItems.Remove(it))
+            {
+                foreach (var g in Groups)
+                    if (g.Items.Remove(it)) break;
+            }
+            targetItems.Add(it);
+        }
+
+        OnChanged();
+        return movable.Count;
+    }
+
+    /// <summary>条目是否位于某个置顶分组内（置顶分组内的项不参与普通项移动）。</summary>
+    private bool IsInPinnedGroup(ClipboardItem item)
+    {
+        foreach (var g in Groups)
+            if (g.IsPinned && g.Items.Contains(item)) return true;
+        return false;
+    }
+
     // ---------- 置顶 / 取消置顶 ----------
 
     /// <summary>

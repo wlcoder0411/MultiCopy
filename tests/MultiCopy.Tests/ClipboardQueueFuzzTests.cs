@@ -35,7 +35,7 @@ public sealed class ClipboardQueueFuzzTests
 
         for (int op = 0; op < Operations; op++)
         {
-            int pick = rnd.Next(14);
+            int pick = rnd.Next(15);
             string? failure = Apply(q, vm, rnd, pick);
             Assert.True(failure == null, $"seed={seed} op={op} pick={pick}: {failure}");
 
@@ -123,6 +123,18 @@ public sealed class ClipboardQueueFuzzTests
                 var texts = all.OfType<TextClipboardItem>().ToList();
                 if (texts.Count > 0)
                     q.EditText(texts[rnd.Next(texts.Count)], "e" + rnd.Next(5));
+                break;
+            case 14: // 批量移动：随机取若干条（混着置顶/非置顶），移动到随机目标分组
+                if (all.Count > 0)
+                {
+                    var sample = Enumerable.Range(0, rnd.Next(1, 5))
+                        .Select(_ => all[rnd.Next(all.Count)])
+                        .ToList();
+                    string? target = q.Groups.Count > 0 && rnd.Next(3) > 0
+                        ? q.Groups[rnd.Next(q.Groups.Count)].Id
+                        : null;
+                    q.MoveItems(sample, target);
+                }
                 break;
         }
         return null;

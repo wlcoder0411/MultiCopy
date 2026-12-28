@@ -198,6 +198,13 @@
                     <Setter Property="Focusable" Value="True" />
                     <Setter Property="IsTabStop" Value="True" />
                 </MultiDataTrigger>
+                <!-- 多选模式下行内置顶/删除按钮彻底隐藏且不可点（放在最后，优先级压过悬停/选中显示） -->
+                <DataTrigger Binding="{Binding DataContext.IsMultiSelectMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                    <Setter Property="Opacity" Value="0" />
+                    <Setter Property="IsHitTestVisible" Value="False" />
+                    <Setter Property="Focusable" Value="False" />
+                    <Setter Property="IsTabStop" Value="False" />
+                </DataTrigger>
             </Style.Triggers>
         </Style>
 
@@ -210,7 +217,12 @@
                     MouseLeftButtonUp="Item_Click"
                     Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
                 <Border.ContextMenu>
-                    <ContextMenu Opened="ItemContextMenu_Opened">
+                    <ContextMenu Opened="ItemContextMenu_Opened" ContextMenuOpening="RowContextMenuOpening">
+                        <MenuItem Header="多选条目…"
+                                  ToolTip="进入多选模式：单击勾选多条内容后一起移动到分组（不会粘贴）"
+                                  Command="{Binding PlacementTarget.Tag.EnterMultiSelectCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding PlacementTarget.DataContext.Item, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <Separator />
                         <MenuItem Header="编辑…"
                                   ToolTip="修改这条内容：位置、置顶与分组保持不变（F2）"
                                   Command="{Binding PlacementTarget.Tag.EditItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -272,6 +284,15 @@
                                     </MultiDataTrigger.Conditions>
                                     <Setter Property="Background" Value="{DynamicResource PinBackgroundHoverBrush}" />
                                 </MultiDataTrigger>
+                                <!-- 多选模式勾选高亮：盖过普通悬停色，且只在多选模式内生效 -->
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Item.IsCheckedForBatch}" Value="True" />
+                                        <Condition Binding="{Binding DataContext.IsMultiSelectMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Background" Value="{DynamicResource AccentBackgroundBrush}" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                </MultiDataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
@@ -282,10 +303,18 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                   Foreground="{DynamicResource ForegroundDimBrush}"
-                                   FontSize="{StaticResource FontSizeCaption}"
-                                   Text="{Binding Item.DisplayIndex}" />
+                        <Grid Grid.Column="0">
+                            <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center"
+                                       Foreground="{DynamicResource ForegroundDimBrush}"
+                                       FontSize="{StaticResource FontSizeCaption}"
+                                       Text="{Binding Item.DisplayIndex}"
+                                       Visibility="{Binding DataContext.IsNormalMode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Bool2Vis}}" />
+                            <CheckBox VerticalAlignment="Center" HorizontalAlignment="Center"
+                                      IsChecked="{Binding Item.IsCheckedForBatch, Mode=OneWay}"
+                                      IsEnabled="{Binding CanManage}" Padding="0"
+                                      IsHitTestVisible="False" Focusable="False" IsTabStop="False"
+                                      Visibility="{Binding DataContext.IsMultiSelectMode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Bool2Vis}}" />
+                        </Grid>
 
                         <!-- 长文本预览由主窗口悬停预览窗（TextPreviewWindow）承担，不再用原生 ToolTip 避免单行拉满全屏 -->
                         <TextBlock Grid.Column="1" VerticalAlignment="Center" Margin="4,0,8,0"
@@ -305,20 +334,23 @@
                         </TextBlock>
 
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                            <!-- 组内置顶标记：在「全部」置顶区这类汇总视图里标出它属于哪个分组 -->
-                            <Border Background="{DynamicResource PinBackgroundBrush}" CornerRadius="4" Padding="5,1"
-                                    Margin="0,0,6,0" VerticalAlignment="Center"
-                                    ToolTip="置顶于该分组：取消置顶后会回到这个分组的末尾"
-                                    Visibility="{Binding ShowGroupTag, Converter={StaticResource Bool2Vis}}">
-                                <TextBlock Text="{Binding Group.Name}" FontSize="11" MaxWidth="72"
-                                           Foreground="{DynamicResource PinBrush}"
-                                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                            </Border>
-                            <!-- RelativeTime 在刚复制时为空串（不显示时间），满 1 分钟后显示相对时间 -->
-                            <TextBlock Text="{Binding Item.RelativeTime}"
+                            <!-- 右侧信息顺序：[相对时间(固定宽右对齐)] → [分组徽标(紧邻图钉右对齐)] → [图钉]。
+                                 徽标放在最右侧固定槽内右对齐：既贴近图钉按钮，又不会因时间文字有无而左右跳动 -->
+                            <TextBlock Text="{Binding Item.RelativeTime}" Width="62" TextAlignment="Right"
+                                       TextTrimming="CharacterEllipsis"
                                        FontSize="{StaticResource FontSizeCaption}"
                                        Foreground="{DynamicResource ForegroundDimBrush}"
-                                       VerticalAlignment="Center" Margin="0,0,6,0" />
+                                       VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <Grid Width="64" VerticalAlignment="Center"
+                                  Visibility="{Binding ShowGroupTag, Converter={StaticResource Bool2Vis}}">
+                                <Border Background="{DynamicResource PinBackgroundBrush}" CornerRadius="4" Padding="5,1"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        ToolTip="置顶于该分组：取消置顶后会回到这个分组的末尾">
+                                    <TextBlock Text="{Binding Group.Name}" FontSize="11"
+                                               Foreground="{DynamicResource PinBrush}"
+                                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                </Border>
+                            </Grid>
                             <Button Style="{StaticResource RowActionButton}" ToolTip="置顶"
                                     AutomationProperties.Name="置顶"
                                     Command="{Binding DataContext.PinCommand, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -327,6 +359,7 @@
                                 <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPin}" />
                             </Button>
                             <Button Style="{StaticResource GhostButton}" ToolTip="取消置顶"
+                                    IsEnabled="{Binding DataContext.IsNormalMode, RelativeSource={RelativeSource AncestorType=Window}}"
                                     AutomationProperties.Name="取消置顶"
                                     Command="{Binding DataContext.UnpinCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding Item}"
@@ -367,7 +400,11 @@
                     MouseLeftButtonUp="Item_Click"
                     Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
                 <Border.ContextMenu>
-                    <ContextMenu Opened="ItemContextMenu_Opened">
+                    <ContextMenu Opened="ItemContextMenu_Opened" ContextMenuOpening="RowContextMenuOpening">
+                        <MenuItem Header="多选条目…"
+                                  ToolTip="进入多选模式：单击勾选多条内容后一起移动到分组（不会粘贴）"
+                                  Command="{Binding PlacementTarget.Tag.EnterMultiSelectCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                  CommandParameter="{Binding PlacementTarget.DataContext.Item, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                         <MenuItem x:Name="MoveMenu" Header="移动到分组…"
                                   ToolTip="将此项移到其他分组"
                                   Visibility="{Binding PlacementTarget.DataContext.CanManage, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource Bool2Vis}}" />
@@ -414,6 +451,15 @@
                                     </MultiDataTrigger.Conditions>
                                     <Setter Property="Background" Value="{DynamicResource PinBackgroundHoverBrush}" />
                                 </MultiDataTrigger>
+                                <!-- 多选模式勾选高亮：盖过普通悬停色，且只在多选模式内生效 -->
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Item.IsCheckedForBatch}" Value="True" />
+                                        <Condition Binding="{Binding DataContext.IsMultiSelectMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Background" Value="{DynamicResource AccentBackgroundBrush}" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                </MultiDataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
@@ -425,10 +471,18 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                   Foreground="{DynamicResource ForegroundDimBrush}"
-                                   FontSize="{StaticResource FontSizeCaption}"
-                                   Text="{Binding Item.DisplayIndex}" />
+                        <Grid Grid.Column="0">
+                            <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center"
+                                       Foreground="{DynamicResource ForegroundDimBrush}"
+                                       FontSize="{StaticResource FontSizeCaption}"
+                                       Text="{Binding Item.DisplayIndex}"
+                                       Visibility="{Binding DataContext.IsNormalMode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Bool2Vis}}" />
+                            <CheckBox VerticalAlignment="Center" HorizontalAlignment="Center"
+                                      IsChecked="{Binding Item.IsCheckedForBatch, Mode=OneWay}"
+                                      IsEnabled="{Binding CanManage}" Padding="0"
+                                      IsHitTestVisible="False" Focusable="False" IsTabStop="False"
+                                      Visibility="{Binding DataContext.IsMultiSelectMode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Bool2Vis}}" />
+                        </Grid>
 
                         <Border Grid.Column="1" Width="64" Height="64" Margin="4,0"
                                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
@@ -449,20 +503,23 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                            <!-- 组内置顶标记：在「全部」置顶区这类汇总视图里标出它属于哪个分组 -->
-                            <Border Background="{DynamicResource PinBackgroundBrush}" CornerRadius="4" Padding="5,1"
-                                    Margin="0,0,6,0" VerticalAlignment="Center"
-                                    ToolTip="置顶于该分组：取消置顶后会回到这个分组的末尾"
-                                    Visibility="{Binding ShowGroupTag, Converter={StaticResource Bool2Vis}}">
-                                <TextBlock Text="{Binding Group.Name}" FontSize="11" MaxWidth="72"
-                                           Foreground="{DynamicResource PinBrush}"
-                                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                            </Border>
-                            <!-- RelativeTime 在刚复制时为空串（不显示时间），满 1 分钟后显示相对时间 -->
-                            <TextBlock Text="{Binding Item.RelativeTime}"
+                            <!-- 右侧信息顺序：[相对时间(固定宽右对齐)] → [分组徽标(紧邻图钉右对齐)] → [图钉]。
+                                 徽标放在最右侧固定槽内右对齐：既贴近图钉按钮，又不会因时间文字有无而左右跳动 -->
+                            <TextBlock Text="{Binding Item.RelativeTime}" Width="62" TextAlignment="Right"
+                                       TextTrimming="CharacterEllipsis"
                                        FontSize="{StaticResource FontSizeCaption}"
                                        Foreground="{DynamicResource ForegroundDimBrush}"
-                                       VerticalAlignment="Center" Margin="0,0,6,0" />
+                                       VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <Grid Width="64" VerticalAlignment="Center"
+                                  Visibility="{Binding ShowGroupTag, Converter={StaticResource Bool2Vis}}">
+                                <Border Background="{DynamicResource PinBackgroundBrush}" CornerRadius="4" Padding="5,1"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        ToolTip="置顶于该分组：取消置顶后会回到这个分组的末尾">
+                                    <TextBlock Text="{Binding Group.Name}" FontSize="11"
+                                               Foreground="{DynamicResource PinBrush}"
+                                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                </Border>
+                            </Grid>
                             <Button Style="{StaticResource RowActionButton}" ToolTip="置顶"
                                     AutomationProperties.Name="置顶"
                                     Command="{Binding DataContext.PinCommand, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -471,6 +528,7 @@
                                 <Path Style="{StaticResource IconStyle}" Data="{StaticResource IconPin}" />
                             </Button>
                             <Button Style="{StaticResource GhostButton}" ToolTip="取消置顶"
+                                    IsEnabled="{Binding DataContext.IsNormalMode, RelativeSource={RelativeSource AncestorType=Window}}"
                                     AutomationProperties.Name="取消置顶"
                                     Command="{Binding DataContext.UnpinCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding Item}"
@@ -525,6 +583,7 @@
 
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -653,14 +712,7 @@
                         <ContextMenu Placement="Bottom"
                                      Style="{StaticResource {x:Type ContextMenu}}"
                                      DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                            <MenuItem Header="后台采集（收起窗口继续采集）"
-                                      ToolTip="收起窗口但保持监控：截图不会拍到界面，边截图边收集。再次显示窗口即恢复"
-                                      Click="BackgroundCapture_Click" />
-                            <MenuItem Header="收编当前剪贴板 (Ctrl+V)"
-                                      ToolTip="把剪贴板中的最新内容加入队列：软件未运行时复制、源内容已无法重新复制的情况由此补收"
-                                      Click="AdoptClipboard_Click" />
-                            <Separator />
-                            <MenuItem Header="清空普通队列" Command="{Binding ClearNormalCommand}" />
+                            <MenuItem Header="清空普通队列" Command="{Binding ClearNormalCommand}" IsEnabled="{Binding IsNormalMode}" />
                             <MenuItem Header="切换为亮色主题" Command="{Binding ToggleThemeCommand}"
                                       Visibility="{Binding IsLightTheme, Converter={x:Static infra:InverseBoolToVisibilityConverter.Instance}}" />
                             <MenuItem Header="切换为暗色主题" Command="{Binding ToggleThemeCommand}"
@@ -760,8 +812,40 @@
             </Button>
         </Grid>
 
+        <!-- 多选批量操作条：仅在多选模式显示，平时不占用高度 -->
+        <Border Grid.Row="3" Margin="8,4,8,2" Padding="10,6" CornerRadius="8"
+                Background="{DynamicResource AccentBackgroundBrush}"
+                BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
+                Visibility="{Binding IsMultiSelectMode, Converter={StaticResource Bool2Vis}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock VerticalAlignment="Center" Text="{Binding BatchCountText}"
+                           FontWeight="SemiBold" FontSize="{StaticResource FontSizeBody}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Style="{StaticResource GhostButton}" Padding="6,3" Margin="0,0,4,0"
+                            FontSize="{StaticResource FontSizeCaption}" Content="全选可见"
+                            ToolTip="勾选当前列表可见的全部普通项（含搜索过滤后的，Ctrl+A 同效）"
+                            AutomationProperties.Name="全选当前可见普通项"
+                            Click="SelectAllVisibleBatch_Click" />
+                    <Button Style="{StaticResource PrimaryButton}" Padding="8,3" Margin="0,0,4,0"
+                            FontSize="{StaticResource FontSizeCaption}" Content="移动到分组 ▾"
+                            IsEnabled="{Binding HasBatchChecked}"
+                            ToolTip="把勾选的条目移动到指定分组"
+                            AutomationProperties.Name="移动勾选的条目到分组"
+                            Click="MoveBatchButton_Click" />
+                    <Button Style="{StaticResource GhostButton}" Padding="6,3"
+                            FontSize="{StaticResource FontSizeCaption}" Content="完成 (Esc)"
+                            AutomationProperties.Name="退出多选模式"
+                            Command="{Binding ExitMultiSelectCommand}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
         <!-- 列表区 -->
-        <Grid Grid.Row="3">
+        <Grid Grid.Row="4">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />

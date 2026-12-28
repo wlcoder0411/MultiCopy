@@ -280,7 +280,7 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Style="{StaticResource MouseActionText}" Text="右键条目" Margin="0,0,8,0" />
-                            <TextBlock Grid.Column="1" Style="{StaticResource DescText}" Text="编辑（文本）、置顶、移动到分组、按行拆分（文本）、存入片段库、删除" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource DescText}" Text="多选条目（勾选多条批量移动）、编辑（文本）、置顶、移动到分组、按行拆分（文本）、存入片段库、删除" />
                         </Grid>
 
                         <Grid Margin="0,0,0,8">
@@ -311,8 +311,8 @@
                         <TextBlock Style="{StaticResource TipText}" Text="• 在分组内置顶的条目会留在该分组顶部（不占容量、不会被 Ctrl+V 消耗），同时出现在「全部」的置顶区；取消置顶后回到该分组的普通项末尾。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 顶部标签栏可切换「全部 / 各分组」视图，末端「＋」新建分组；置顶内容统一显示在「全部」顶部的置顶区。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 文本与图片均支持悬停预览（长文本在侧边阅读卡换行展示，可移入滚动细读）与空格预览：悬停无需键盘焦点，空格需窗口有键盘焦点。" />
-                        <TextBlock Style="{StaticResource TipText}" Text="• 窗口隐藏到托盘时监控暂停、Ctrl+V 也随之暂停；需要「窗口不入镜但继续采集」时，用托盘或 ⋯ 菜单的「后台采集」，窗口再显示即恢复。" />
-                        <TextBlock Style="{StaticResource TipText}" Text="• 软件未运行期间复制的内容不会自动出现在列表：窗口前台按 Ctrl+V，或用工具栏 / ⋯ / 托盘的「收编当前剪贴板」补收。" />
+                        <TextBlock Style="{StaticResource TipText}" Text="• 窗口隐藏到托盘时监控暂停、Ctrl+V 也随之暂停；需要补收隐藏期间复制的内容时，按工具栏收编按钮（或前台 Ctrl+V）即可。" />
+                        <TextBlock Style="{StaticResource TipText}" Text="• 软件未运行期间复制的内容不会自动出现在列表：窗口前台按 Ctrl+V，或用工具栏收编按钮、托盘「收编当前剪贴板」补收。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 同一段文字重复复制默认只入队一次（防 Word 回车等伪影）；需要重复入队时用 Ctrl+C 复制即可。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• Ctrl+Z 与方向键仅在窗口内生效；粘贴后可按 Alt+Z 回到窗口撤销。" />
                         <TextBlock Style="{StaticResource TipText}" Text="• 同一分组内相同文本会自动去重，不会重复入队。" />

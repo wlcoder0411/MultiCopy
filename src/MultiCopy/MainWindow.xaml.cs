@@ -77,14 +77,10 @@ public partial class MainWindow : Window
         };
         // 窗口可见性联动监控开关：隐藏至托盘→关监控，恢复显示→开监控
         // 覆盖所有入口（最小化按钮/关闭按钮/托盘菜单/快捷键），无需逐处替换 Hide()
-        // 唯一例外：用户显式点了「后台采集」（KeepMonitoringWhileHidden=true）时，
-        // 隐藏不关监控——用于"边截图边收集、界面不入镜"；窗口一显示该例外即复位。
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible)
             {
-                // 窗口回来了：一次性例外到此结束，回到「隐藏即停采」的默认规则
-                AppState.Instance.KeepMonitoringWhileHidden = false;
                 // 恢复显示时自动开启监控（联动：最小化至托盘关、恢复显示开）
                 AppState.Instance.IsMonitoring = true;
                 // 重新断言置顶：显示/隐藏循环后 HWND 的 Z 序可能被系统或其它程序改动
@@ -92,10 +88,9 @@ public partial class MainWindow : Window
             }
             else
             {
-                // 隐藏至托盘时自动关闭监控（避免日常复制粘贴被拦截）；
-                // 「后台采集」例外下保留监控，否则收起窗口后就采不到截图了
-                if (!AppState.Instance.KeepMonitoringWhileHidden)
-                    AppState.Instance.IsMonitoring = false;
+                // 隐藏至托盘时自动关闭监控（避免日常复制粘贴被拦截）
+                AppState.Instance.IsMonitoring = false;
+                _vm?.ExitMultiSelectCommand.Execute(null); // 收起窗口即退出多选，下次叫回不残留勾选态
                 if (_searchActive)
                 {
                     _searchActive = false;
@@ -127,6 +122,10 @@ public partial class MainWindow : Window
             else if (_preview != null)
             {
                 ClosePreview();
+            }
+            else if (_vm.IsMultiSelectMode)
+            {
+                _vm.ExitMultiSelectCommand.Execute(null);
             }
             else if (!string.IsNullOrEmpty(SearchBox.Text))
             {
@@ -162,6 +161,33 @@ public partial class MainWindow : Window
                 ResultsList.ScrollIntoView(_vm.SelectedEntry);
             e.Handled = true;
             return;
+        }
+
+        // 多选模式：拦截会导致粘贴出队 / 删条目 / 弹编辑框的按键，但不吞掉搜索框内正常打字的空格、Delete、Ctrl+A
+        if (_vm.IsMultiSelectMode)
+        {
+            bool inSearch = SearchBox.IsKeyboardFocusWithin;
+            bool focusOnButton = Keyboard.FocusedElement is ButtonBase;
+            if (!inSearch && !focusOnButton && e.Key == Key.Space)
+            {
+                _vm.ToggleBatchItem(_vm.SelectedItem);
+                e.Handled = true;
+                return;
+            }
+            if (!inSearch && ctrl && e.Key == Key.A)
+            {
+                _vm.SelectAllVisibleBatch();
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.F2
+                || (e.Key == Key.Delete && !inSearch)
+                || (ctrl && e.Key == Key.Z)
+                || (e.Key == Key.Enter && !focusOnButton))
+            {
+                e.Handled = true;
+                return;
+            }
         }
 
         bool searchFocused = SearchBox.IsKeyboardFocusWithin;
@@ -264,6 +290,11 @@ public partial class MainWindow : Window
     /// <summary>选择变化（自动续选/撤销恢复）时把对应行滚动到可见区域；预览打开时同步换图。</summary>
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainViewModel.IsMultiSelectMode))
+        {
+            if (_vm?.IsMultiSelectMode == true) ClosePreview();
+            return;
+        }
         if (e.PropertyName != nameof(MainViewModel.SelectedEntry)) return;
 
         if (_vm?.SelectedEntry != null)
@@ -473,79 +504,14 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// 进入「后台采集」：确保监控开启并把窗口收进托盘。
-    ///
-    /// 解决的问题：窗口默认置顶且尺寸不小，任何全屏/大区域截图都会把它拍进去；
-    /// 而"隐藏即停采"的默认规则又让"收起窗口"和"继续采集"无法同时成立。
-    /// 这里通过 <see cref="AppState.KeepMonitoringWhileHidden"/> 给隐藏动作开一次例外。
-    ///
-    /// 语义边界：这是一次性动作，不是常驻模式——窗口再次显示时由 IsVisibleChanged 复位，
-    /// 因此不存在"忘了关、一直在后台偷偷采集"的状态。动作名即意图，所以会顺带把监控打开
-    /// （若用户明确想停采，托盘「监控剪贴板」始终是最终权威）。
-    ///
-    /// 返回 false 表示当前有对话框打开、没有执行（Owner 被隐藏会让对话框孤立在屏幕上）。
-    /// </summary>
-    public bool EnterBackgroundCapture()
-    {
-        // 先收掉主窗口自己的浮层（条目预览、提示气泡）与瞬态片段速取框：它们不属于"其他窗口"，
-        // 关掉即可，不该因此拒绝进入（速取框在菜单/对话框打开期间可能不会因失焦自闭，必须显式收掉）
-        ClosePreview();
-        HintPopup.IsOpen = false;
-        foreach (var palette in Application.Current.Windows.OfType<SnippetPaletteWindow>().ToList())
-        {
-            if (!palette.IsModalDialogOpen) palette.Close();
-        }
-
-        // 只要有其他可见的本程序窗口（设置 / 片段库 / 帮助…）就拒绝：
-        // 它们和主窗口一样会被截进画面，而提示语承诺"不会拍进去"，不能自相矛盾。
-        // 这里用 Application.Windows 而不是 OwnedWindows：片段库等是 modeless 且不设 Owner。
-        foreach (Window w in Application.Current.Windows)
-        {
-            if (ReferenceEquals(w, this)) continue;
-            // 预览窗与片段速取窗都是瞬态浮层（失焦/移动即关），不该因它们拒绝进入
-            if (w is PreviewWindowBase or SnippetPaletteWindow) continue;
-            if (w.IsVisible) return false;
-        }
-
-        // 已经在「窗口收起 + 保留监控」状态时重复点击：只确保监控开启，不重复提示
-        bool alreadyActive = !IsVisible && AppState.Instance.KeepMonitoringWhileHidden;
-
-        AppState.Instance.IsMonitoring = true;
-        AppState.Instance.KeepMonitoringWhileHidden = true;
-
-        // 走统一隐藏路径：保存窗口状态、关闭预览窗与提示浮层，与其他隐藏入口一致
-        if (IsVisible) Hide();
-
-        if (!alreadyActive) BackgroundCaptureEntered?.Invoke(this, EventArgs.Empty);
-        return true;
-    }
-
-    /// <summary>进入后台采集后触发（供托盘弹一次说明气泡，避免"窗口消失=退出了"的误判）。</summary>
-    public event EventHandler? BackgroundCaptureEntered;
-
-    /// <summary>进入后台采集被拒（有其他窗口挡着）时触发，供托盘给出明确原因。</summary>
-    public event EventHandler? BackgroundCaptureDeclined;
-
-    /// <summary>
-    /// 菜单项入口。延迟到菜单关闭之后执行：若在同一次点击里立即 Hide()，
-    /// 右键菜单/Popup 可能仍在关闭动画中，会残留在屏幕上被截进图里。
-    /// </summary>
-    private void BackgroundCapture_Click(object sender, RoutedEventArgs e)
-        => Dispatcher.BeginInvoke(new Action(() =>
-        {
-            if (!EnterBackgroundCapture())
-                BackgroundCaptureDeclined?.Invoke(this, EventArgs.Empty);
-        }), System.Windows.Threading.DispatcherPriority.Background);
-
     // ---------- 收编剪贴板 ----------
 
-    /// <summary>⋯ 菜单 / 工具栏按钮入口（托盘菜单与前台 Ctrl+V 手势也汇入同一编排）。</summary>
+    /// <summary>工具栏按钮入口（托盘菜单与前台 Ctrl+V 手势也汇入同一编排）。</summary>
     private void AdoptClipboard_Click(object sender, RoutedEventArgs e)
         => AdoptClipboardFromUser();
 
     /// <summary>
-    /// 收编当前剪贴板内容到队列。四入口（工具栏 / ⋯ 菜单 / 托盘菜单 / 主窗前台 Ctrl+V）
+    /// 收编当前剪贴板内容到队列。各入口（工具栏 / 托盘菜单 / 主窗前台 Ctrl+V）
     /// 汇合于此，采集本身在 <see cref="ClipboardListenerService.AdoptCurrentClipboard"/>
     /// 与监听路径共用同一管线（容量、去重、指纹、入队目标）。
     ///
@@ -734,6 +700,19 @@ public partial class MainWindow : Window
         if (_vm == null) return;
         if (e.ChangedButton != MouseButton.Left) return;
 
+        // 多选模式：单击只切换勾选，绝不触发粘贴出队
+        if (_vm.IsMultiSelectMode)
+        {
+            _suppressNextClick = false;
+            _dragItem = null;
+            if (e.OriginalSource is DependencyObject d0 && FindAncestor<Button>(d0) != null) return;
+            if (sender is FrameworkElement fe0 && fe0.DataContext is ClipboardItemRow row0)
+                _vm.ToggleBatchItem(row0.Item);
+            ClosePreview();
+            e.Handled = true;
+            return;
+        }
+
         // 拖拽结束后的鼠标抬起不再触发粘贴
         if (_suppressNextClick)
         {
@@ -768,6 +747,12 @@ public partial class MainWindow : Window
     // ---------- 拖拽导出：把条目拖到目标窗口或文件夹 ----------
     private void ItemDragStart(object sender, MouseButtonEventArgs e)
     {
+        if (_vm?.IsMultiSelectMode == true)
+        {
+            _dragItem = null; // 多选模式下不发起拖拽导出、也不响应置顶双击粘贴
+            _suppressNextClick = false;
+            return;
+        }
         _suppressNextClick = false;
         _hoverPreviewTimer?.Stop(); // 按下即取消待触发的悬停预览
 
@@ -1177,6 +1162,7 @@ public partial class MainWindow : Window
     /// </summary>
     private ClipboardItem? HitTestPreviewItem(Point p)
     {
+        if (_vm?.IsMultiSelectMode == true) return null; // 多选勾选期间不弹悬停预览
         if (p.X < 0 || p.Y < 0 || p.X > ResultsList.ActualWidth || p.Y > ResultsList.ActualHeight)
             return null;
 
@@ -1248,7 +1234,49 @@ public partial class MainWindow : Window
         return timer;
     }
 
-    // ---------- 普通项右键菜单：动态构建"移动到分组…"子菜单 ----------
+    // ---------- 多选批量操作菜单 / 普通项右键菜单 ----------
+
+    private void RowContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        // 多选模式下屏蔽单项的删除/置顶等右键菜单，避免把批量操作和单项误操作混在一起
+        if (_vm?.IsMultiSelectMode == true) e.Handled = true;
+    }
+
+    private void SelectAllVisibleBatch_Click(object sender, RoutedEventArgs e)
+        => _vm?.SelectAllVisibleBatch();
+
+    private void MoveBatchButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm == null || sender is not Button button) return;
+        var menu = new ContextMenu
+        {
+            PlacementTarget = button,
+            Placement = PlacementMode.Bottom,
+        };
+        if (Application.Current != null)
+            menu.Style = (Style)Application.Current.FindResource(typeof(ContextMenu));
+
+        void AddTarget(string header, string? groupId)
+        {
+            var mi = new MenuItem { Header = header };
+            // 延迟到菜单关闭后再移动并退出多选：避免点击瞬间折叠操作条上的 PlacementTarget，
+            // 导致 ContextMenu 关闭时的焦点恢复落到已隐藏元素上
+            mi.Click += (_, _) => Dispatcher.BeginInvoke(
+                () => _vm.MoveCheckedBatchToGroup(groupId),
+                System.Windows.Threading.DispatcherPriority.Background);
+            menu.Items.Add(mi);
+        }
+
+        AddTarget("未分组（默认）", null);
+        var normalGroups = _vm.Groups.Where(g => !g.IsPinned).ToList();
+        if (normalGroups.Count > 0)
+        {
+            menu.Items.Add(new Separator());
+            foreach (var g in normalGroups) AddTarget(g.Name, g.Id);
+        }
+        menu.IsOpen = true;
+    }
+
     // 在 ContextMenu.Opened 时重建子菜单，实时反映当前分组列表。
     // 右键不触发 MouseLeftButtonDown，故不会触发粘贴——天然防误触。
     private void ItemContextMenu_Opened(object sender, RoutedEventArgs e)
@@ -1293,11 +1321,12 @@ public partial class MainWindow : Window
         }
         moveMenu.Items.Add(ungroupedItem);
 
-        // 各分组
-        if (_vm.Groups.Count > 0)
+        // 普通分组（置顶分组不作为普通项移动目标：组内普通项不参与 Ctrl+V 出队且无法再通过菜单移出）
+        var normalGroups = _vm.Groups.Where(g => !g.IsPinned).ToList();
+        if (normalGroups.Count > 0)
         {
             moveMenu.Items.Add(new Separator());
-            foreach (var g in _vm.Groups)
+            foreach (var g in normalGroups)
             {
                 var groupItem = new MenuItem { Header = g.Name };
                 if (g.Id == currentGroupId)
@@ -1316,9 +1345,9 @@ public partial class MainWindow : Window
         }
 
         // 无任何分组时，子菜单只有"未分组"，整个菜单可禁用提示先建分组
-        if (_vm.Groups.Count == 0)
+        if (normalGroups.Count == 0)
         {
-            moveMenu.ToolTip = "暂无分组，请先点顶部「+分组」创建";
+            moveMenu.ToolTip = "暂无可移入的普通分组（置顶分组不接收普通项），请先新建分组";
         }
         else
         {

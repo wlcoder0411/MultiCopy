@@ -160,12 +160,8 @@ public partial class App : Application
                 () => window.OpenSnippetPalette(),
                 System.Windows.Threading.DispatcherPriority.Background);
         Tray = new TrayIconService(window, Queue, HotkeyService);
-        // 主窗前台 Ctrl+V = 收编剪贴板（键盘手势入口），与 ⋯ / 托盘 / 工具栏入口汇入同一编排
+        // 主窗前台 Ctrl+V = 收编剪贴板（键盘手势入口），与托盘 / 工具栏入口汇入同一编排
         KeyboardHook.AdoptRequested += (_, _) => window.AdoptClipboardFromUser();
-        // 进入后台采集后给一次说明气泡：窗口消失容易被误判为程序退出
-        window.BackgroundCaptureEntered += (_, _) => Tray?.ShowBackgroundCaptureTip();
-        // 被其他窗口挡住时也要说明原因，否则菜单点击看起来像"没反应"
-        window.BackgroundCaptureDeclined += (_, _) => Tray?.ShowBackgroundCaptureBlockedTip();
         // 开机自启带 --minimized 参数：仅驻留托盘，不显示主窗口
         bool minimized = e.Args.Contains("--minimized", StringComparer.OrdinalIgnoreCase);
         if (minimized)
