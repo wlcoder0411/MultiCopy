@@ -225,9 +225,10 @@ public partial class SnippetPaletteWindow : Window
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshList();
 
-    /// <summary>单击条目：粘贴并关闭。</summary>
+    /// <summary>单击条目：粘贴并关闭。右键按下时鼠标按钮不是左键，由 MouseButtonEventArgs 自然过滤。</summary>
     private void SnippetItem_Click(object sender, MouseButtonEventArgs e)
     {
+        if (e.ChangedButton != MouseButton.Left) return;
         if (sender is FrameworkElement { DataContext: SnippetEntry entry })
             PasteAndClose(entry);
     }
@@ -300,9 +301,135 @@ public partial class SnippetPaletteWindow : Window
     /// <summary>
     /// 点击窗体外部（失焦）自动关闭。关闭必须延迟：失焦瞬间正处于焦点切换/IME 分离流程，
     /// 同步 Close 会与之竞争造成死锁（Alt+S 二次呼出卡死的根因）。
+    /// 例外：右键菜单弹出或编辑/删除确认对话框打开期间，速取框不因焦点转移而自闭，
+    /// 否则会出现「右键菜单一弹出来连窗口一起消失」或「编辑弹窗把宿主窗关掉」。
     /// </summary>
+    private int _openMenuCount;
+    private int _dialogCount;
+    private ContextMenu? _openContextMenu;
+
+    private bool ShouldKeepOpen => _openMenuCount > 0 || _dialogCount > 0;
+
+    /// <summary>是否有模态对话框（编辑/删除确认）挂在速取框上。</summary>
+    public bool IsModalDialogOpen => _dialogCount > 0;
+
+    /// <summary>Alt+S / 托盘再次呼出时的安全激活：弹窗期激活子对话框，其余激活速取框自身。</summary>
+    public void ActivateModalDialogOrSelf()
+    {
+        try
+        {
+            var ownedModal = OwnedWindows.OfType<Window>().LastOrDefault(w => w.IsVisible);
+            if (ownedModal != null)
+            {
+                ownedModal.Activate();
+                return;
+            }
+            ActivatePalette();
+        }
+        catch
+        {
+            // 激活失败不影响后续点击操作
+        }
+    }
+
+    private void ContextMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu cm) return;
+        _openContextMenu = cm;
+        _openMenuCount++;
+
+        // 高亮右键所在行（不触发粘贴，粘贴只认左键 MouseLeftButtonUp / Enter）
+        if (cm.PlacementTarget is FrameworkElement fe && fe.DataContext is SnippetEntry entry)
+            SnipList.SelectedItem = entry;
+    }
+
+    private void ContextMenu_Closed(object sender, RoutedEventArgs e)
+    {
+        _openMenuCount = Math.Max(0, _openMenuCount - 1);
+        if (ReferenceEquals(_openContextMenu, sender)) _openContextMenu = null;
+
+        // 菜单开着时若用户 Alt+Tab / 点击别处切走：Deactivated 先于 Closed 到达会被跳过，
+        // 菜单关闭后窗口已失焦却再无关窗事件——这里补一次延迟检查，避免速取框置顶残留
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (IsLoaded && IsVisible && !ShouldKeepOpen && !IsActive) Close();
+        }, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    private static SnippetEntry? GetMenuEntry(object sender) =>
+        sender is MenuItem { Parent: ContextMenu { PlacementTarget: FrameworkElement fe } }
+            ? fe.DataContext as SnippetEntry
+            : null;
+
+    private void EditContextMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (GetMenuEntry(sender) is not { } entry) return;
+        _openContextMenu?.IsOpen = false;
+
+        _dialogCount++;
+        try
+        {
+            var m = entry.Model;
+            var result = SnippetEditDialog.Show(this, "编辑片段", m.Name, m.Content, m.IsSecret, m.Id);
+            if (result != null)
+            {
+                _snippets.Update(result.Id, result.Name, result.Content, result.IsSecret);
+                // RefreshList 默认把选中项重置为第 0 条：按 Id 恢复选中刚编辑的片段，
+                // 避免用户改完紧接着按 Enter 误粘成另一条
+                int idx = -1;
+                for (int i = 0; i < Entries.Count; i++)
+                    if (Entries[i].Model.Id == result.Id) { idx = i; break; }
+                if (idx >= 0)
+                {
+                    SnipList.SelectedIndex = idx;
+                    SnipList.ScrollIntoView(SnipList.Items[idx]);
+                }
+            }
+        }
+        finally
+        {
+            _dialogCount = Math.Max(0, _dialogCount - 1);
+            RefocusAfterDialog();
+        }
+    }
+
+    private void DeleteContextMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (GetMenuEntry(sender) is not { } entry) return;
+        _openContextMenu?.IsOpen = false;
+
+        _dialogCount++;
+        try
+        {
+            if (!ConfirmDialog.Show(this, "删除片段",
+                    entry.IsSecret ? "确定要删除该隐藏片段吗？此操作不可撤销。"
+                                   : $"确定要删除片段「{entry.Title}」吗？此操作不可撤销。", "删除", danger: true))
+                return;
+            _snippets.Remove(entry.Model.Id);
+        }
+        finally
+        {
+            _dialogCount = Math.Max(0, _dialogCount - 1);
+            RefocusAfterDialog();
+        }
+    }
+
+    private void RefocusAfterDialog()
+    {
+        if (ShouldKeepOpen) return;
+        // 延迟到 Background 优先级：避开模态框关闭后同帧的焦点恢复与输入法（TSF）分离竞态
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (IsLoaded && IsVisible && !ShouldKeepOpen) ActivatePalette();
+        }, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
     private void Window_Deactivated(object sender, EventArgs e)
     {
-        Dispatcher.BeginInvoke(Close, System.Windows.Threading.DispatcherPriority.Background);
+        if (ShouldKeepOpen) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!ShouldKeepOpen && IsLoaded && IsVisible) Close();
+        }, System.Windows.Threading.DispatcherPriority.Background);
     }
 }

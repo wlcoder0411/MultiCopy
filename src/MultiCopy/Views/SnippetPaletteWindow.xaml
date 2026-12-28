@@ -48,6 +48,12 @@
                         <Border Padding="6,4" CornerRadius="8" Cursor="Hand"
                                 Background="Transparent"
                                 MouseLeftButtonUp="SnippetItem_Click">
+                            <Border.ContextMenu>
+                                <ContextMenu Opened="ContextMenu_Opened" Closed="ContextMenu_Closed">
+                                    <MenuItem Header="编辑…" Click="EditContextMenu_Click" />
+                                    <MenuItem Header="删除" Click="DeleteContextMenu_Click" />
+                                </ContextMenu>
+                            </Border.ContextMenu>
                             <StackPanel>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -98,7 +104,7 @@
 
             <!-- 底部提示 -->
             <TextBlock Margin="0,8,0,0"
-                       Text="↑↓ 选择 · Enter 粘贴 · Esc 关闭 · 拖动标题移动"
+                       Text="↑↓ 选择 · Enter 粘贴 · 右键编辑/删除 · Esc 关闭"
                        FontSize="{StaticResource FontSizeCaption}"
                        Foreground="{DynamicResource ForegroundDimBrush}" />
         </StackPanel>

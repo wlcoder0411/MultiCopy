@@ -404,6 +404,13 @@ public partial class MainWindow : Window
         var existing = Application.Current.Windows.OfType<SnippetPaletteWindow>().FirstOrDefault();
         if (existing != null)
         {
+            // 速取框正在展示编辑/删除对话框：不能 Close 宿主（会连带关闭子模态框但 ShowDialog 模态帧不退出），
+            // 改为把弹窗激活到前台
+            if (existing.IsModalDialogOpen)
+            {
+                existing.ActivateModalDialogOrSelf();
+                return;
+            }
             // 延迟关闭：速取窗可能正持有输入法焦点（用户刚打过字），同步 Close
             // 会在焦点/IME 分离流程中竞争造成死锁
             existing.Dispatcher.BeginInvoke(
@@ -481,10 +488,14 @@ public partial class MainWindow : Window
     /// </summary>
     public bool EnterBackgroundCapture()
     {
-        // 先收掉主窗口自己的浮层（条目预览、提示气泡）：它们不属于"其他窗口"，
-        // 关掉即可，不该因此拒绝进入
+        // 先收掉主窗口自己的浮层（条目预览、提示气泡）与瞬态片段速取框：它们不属于"其他窗口"，
+        // 关掉即可，不该因此拒绝进入（速取框在菜单/对话框打开期间可能不会因失焦自闭，必须显式收掉）
         ClosePreview();
         HintPopup.IsOpen = false;
+        foreach (var palette in Application.Current.Windows.OfType<SnippetPaletteWindow>().ToList())
+        {
+            if (!palette.IsModalDialogOpen) palette.Close();
+        }
 
         // 只要有其他可见的本程序窗口（设置 / 片段库 / 帮助…）就拒绝：
         // 它们和主窗口一样会被截进画面，而提示语承诺"不会拍进去"，不能自相矛盾。

@@ -156,7 +156,14 @@ public sealed class CrashGuardTests
                 new ImagePreviewWindow();
                 new TextPreviewWindow();
                 new SnippetManagerWindow(snippets, paste);
-                new SnippetPaletteWindow(snippets, paste);
+                var palette = new SnippetPaletteWindow(snippets, paste);
+                // 速取框右键菜单必须包含「编辑…」「删除」，且菜单项默认可见（不显示窗口，只展开行模板检查）
+                if (palette.FindName("SnipList") is not System.Windows.Controls.ListBox palList)
+                    throw new InvalidOperationException("速取框缺少 SnipList");
+                if (palList.ItemTemplate.LoadContent() is not System.Windows.Controls.Border rowBorder
+                    || rowBorder.ContextMenu == null
+                    || rowBorder.ContextMenu.Items.Count != 2)
+                    throw new InvalidOperationException("速取框右键菜单结构不正确（应含编辑与删除两项）");
             }
             catch (Exception ex)
             {
