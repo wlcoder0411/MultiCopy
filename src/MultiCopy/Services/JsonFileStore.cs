@@ -48,14 +48,36 @@ internal static class JsonFileStore
     /// <summary>原子写入：先写 .tmp，再 File.Replace / File.Move 覆盖目标。返回是否成功。</summary>
     public static bool Save<T>(string path, T value, JsonSerializerOptions options)
     {
+        byte[] utf8;
+        try
+        {
+            utf8 = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, options));
+        }
+        catch (Exception ex)
+        {
+            // 保持原有契约：序列化失败与 IO 失败一样记日志并返回 false，不向 UI 调用方抛异常
+            AppLog.Error($"序列化失败 {Path.GetFileName(path)}", ex);
+            return false;
+        }
+        return WriteAllBytesAtomic(path, utf8);
+    }
+
+    /// <summary>
+    /// 已序列化为 UTF-8 字节的 JSON 原子落盘：供「同一内容同时写主文件与备份」场景复用一份序列化结果，
+    /// 避免为两个路径各做一次全量序列化。
+    /// </summary>
+    public static bool SaveUtf8Bytes(string path, byte[] utf8) => WriteAllBytesAtomic(path, utf8);
+
+    private static bool WriteAllBytesAtomic(string path, byte[] utf8)
+    {
         string tempPath = path + ".tmp";
         try
         {
             string? dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-            string json = JsonSerializer.Serialize(value, options);
-            File.WriteAllText(tempPath, json);
+            // File.WriteAllBytes 与 File.WriteAllText 默认一致：UTF-8 无 BOM
+            File.WriteAllBytes(tempPath, utf8);
             if (File.Exists(path)) File.Replace(tempPath, path, null);
             else File.Move(tempPath, path);
             return true;

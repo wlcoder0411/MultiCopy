@@ -1,4 +1,7 @@
+using System.Buffers.Binary;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -54,43 +57,50 @@ internal static class ImageEncoding
 
     /// <summary>
     /// 编码为 CF_DIB 字节流（BITMAPINFOHEADER + 像素，bottom-up）。
-    /// 按行倒序直接写入目标缓冲：相比旧实现（pixels + flipped + MemoryStream + ToArray
-    /// 四份全图副本）只保留 pixels + 目标缓冲两份，4096² 图可省约 128MB 峰值分配。
+    /// 只分配目标缓冲一份：锁定后直接让 WIC 把每一行像素写进对应的 bottom-up 位置，
+    /// 省掉整张全图的临时 pixels 数组与二次 BlockCopy（4K 图每次省 32MB 分配与一次 32MB 拷贝）。
     /// </summary>
     public static byte[]? EncodeDib(BitmapSource image)
     {
         try
         {
-            // 统一转 Bgra32（32 位含 alpha），与原实现一致
-            var converted = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+            // 统一转 Bgra32（32 位含 alpha），与原实现一致；已是 Bgra32 时直接用原图，省一次格式转换包装
+            BitmapSource converted = image.Format == PixelFormats.Bgra32
+                ? image
+                : new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
             converted.Freeze();
 
             int width = converted.PixelWidth;
             int height = converted.PixelHeight;
-            int stride = width * 4;
+            long strideLong = (long)width * 4;
+            long pixelBytes = strideLong * height;
 
             // 单块托管数组上限 2GB：超大图直接放弃（宁可不缓存，也不抛到钩子里）
-            long pixelBytes = (long)stride * height;
-            if (pixelBytes > int.MaxValue) return null;
+            if (strideLong > int.MaxValue || pixelBytes > int.MaxValue - DibHeaderSize) return null;
 
-            byte[] pixels = new byte[(int)pixelBytes];
-            converted.CopyPixels(pixels, stride, 0);
+            int stride = (int)strideLong;
+            var buffer = new byte[DibHeaderSize + (int)pixelBytes];
+            BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(0), DibHeaderSize);
+            BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(4), width);
+            BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(8), height); // biHeight（正数=bottom-up）
+            BinaryPrimitives.WriteUInt16LittleEndian(buffer.AsSpan(12), 1);    // biPlanes
+            BinaryPrimitives.WriteUInt16LittleEndian(buffer.AsSpan(14), 32);   // biBitCount
+            // biCompression = BI_RGB 与 24..39 字节：数组默认全 0
+            BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(20), (int)pixelBytes);
 
-            var buffer = new byte[DibHeaderSize + pixels.Length];
-            BitConverter.GetBytes(DibHeaderSize).CopyTo(buffer, 0);   // biSize
-            BitConverter.GetBytes(width).CopyTo(buffer, 4);            // biWidth
-            BitConverter.GetBytes(height).CopyTo(buffer, 8);           // biHeight（正数=bottom-up）
-            BitConverter.GetBytes((ushort)1).CopyTo(buffer, 12);       // biPlanes
-            BitConverter.GetBytes((ushort)32).CopyTo(buffer, 14);      // biBitCount
-            BitConverter.GetBytes(0).CopyTo(buffer, 16);               // biCompression = BI_RGB
-            BitConverter.GetBytes(pixels.Length).CopyTo(buffer, 20);   // biSizeImage
-            // 24..39：biXPelsPerMeter / biYPelsPerMeter / biClrUsed / biClrImportant 保持 0
-
-            // DIB 像素自下而上存储：源第 y 行写到目标第 (height-1-y) 行
-            for (int y = 0; y < height; y++)
+            var handle = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+            try
             {
-                Buffer.BlockCopy(pixels, y * stride,
-                    buffer, DibHeaderSize + (height - 1 - y) * stride, stride);
+                IntPtr basePtr = handle.AddrOfPinnedObject();
+                for (int y = 0; y < height; y++)
+                {
+                    IntPtr rowDest = IntPtr.Add(basePtr, DibHeaderSize + (height - 1 - y) * stride);
+                    converted.CopyPixels(new Int32Rect(0, y, width, 1), rowDest, stride, stride);
+                }
+            }
+            finally
+            {
+                handle.Free();
             }
 
             return buffer;

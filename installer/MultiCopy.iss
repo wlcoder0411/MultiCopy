@@ -5,7 +5,7 @@
 ; ============================================================================
 
 #ifndef AppVersion
-  #define AppVersion "8.8"
+  #define AppVersion "8.9"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\publish\win-x64"
@@ -38,8 +38,8 @@ UninstallDisplayName=MultiCopy
 OutputDir={#DistDir}
 OutputBaseFilename=MultiCopySetup-{#AppVersion}
 
-; 压缩
-Compression=lzma2
+; 压缩（散文件未预先压缩，交给 LZMA2 ultra64 跨文件固实压缩效率最高）
+Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 
@@ -67,10 +67,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "startup"; Description: "开机自动启动"; GroupDescription: "其他选项:"; Flags: unchecked
 
 [Files]
-; 整个发布目录：MultiCopy.exe + 3 个必须与 exe 同目录的运行时 DLL。
-; .NET 11 下这两个混合模式程序集无法从单文件包内加载（上游回归 dotnet/wpf#11842），
-; 发布配置把它们排除出单文件包、放在 exe 旁边；只打包 exe 会让装好的程序启动即崩。
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion
+; 整个发布目录连同子目录一起打包：
+; - compact 散文件模式：完整自包含运行时（MultiCopy.exe + 运行时 DLL + zh-Hans 语言子目录等）；
+; - 单文件模式：MultiCopy.exe + 3 个外置 C++/CLI 运行时 DLL（上游 dotnet/wpf#11842 规避）。
+; recursesubdirs 必须加：漏掉语言子目录或原生库子目录会导致部分运行环境启动/弹窗异常。
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 ; 开始菜单

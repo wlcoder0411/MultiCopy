@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -80,6 +82,11 @@ public sealed partial class TextClipboardItem : ClipboardItem
     /// <summary>是否为链接（单行无空白的 http/https 绝对 URI）。随 Text 重算，供列表行的链接着色用。</summary>
     public bool IsLink { get; private set; }
 
+    private string? _normalizedForDedup;
+
+    /// <summary>去重用的规范化文本（换行统一、去尾部空白）：惰性算一次并缓存，Text 变化时失效重算。</summary>
+    internal string NormalizedTextForDedup => _normalizedForDedup ??= NormalizeForDedup(Text);
+
     public TextClipboardItem(string text, string sourceApp, DateTime? createdAt = null)
         : base(sourceApp, createdAt)
     {
@@ -102,7 +109,11 @@ public sealed partial class TextClipboardItem : ClipboardItem
     {
         Preview = BuildPreview(Text);
         IsLink = ComputeIsLink(Text);
+        _normalizedForDedup = null;
     }
+
+    internal static string NormalizeForDedup(string text)
+        => text.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd();
 
     /// <summary>
     /// 链接判定：单行（无换行）、不含空白字符，且能解析为 http/https 绝对 URI。
@@ -117,11 +128,31 @@ public sealed partial class TextClipboardItem : ClipboardItem
         return Uri.TryCreate(text, UriKind.Absolute, out _);
     }
 
+    private const int PreviewMaxLength = 80;
+
     private static string BuildPreview(string text)
     {
-        var oneLine = text.Replace("\r", " ").Replace("\n", " ").Replace("\t", " ").Trim();
-        if (string.IsNullOrEmpty(oneLine)) return "(空)";
-        return oneLine.Length <= 80 ? oneLine : oneLine.Substring(0, 80) + "…";
+        // 与旧实现等价：把 \r \n \t 视为空格，整串 Trim() 后再取前 80 字。
+        // Replace(char,char) 不改变长度，因此只需在首尾找非空白边界并在栈上截取至多 80 字，
+        // 不必为 10 万字的多行文本分配三份全文大字符串再丢弃。
+        int len = text.Length;
+        int start = 0;
+        while (start < len && char.IsWhiteSpace(text[start])) start++;
+        if (start == len) return "(空)";
+
+        int end = len;
+        while (end > start && char.IsWhiteSpace(text[end - 1])) end--;
+        int trimmedLength = end - start;
+        int count = Math.Min(trimmedLength, PreviewMaxLength);
+
+        Span<char> buffer = stackalloc char[PreviewMaxLength];
+        for (int i = 0; i < count; i++)
+        {
+            char c = text[start + i];
+            buffer[i] = c is '\r' or '\n' or '\t' ? ' ' : c;
+        }
+        string head = new(buffer[..count]);
+        return trimmedLength <= PreviewMaxLength ? head : head + "…";
     }
 }
 
@@ -205,18 +236,37 @@ public sealed partial class ImageClipboardItem : ClipboardItem
         return writable;
     }
 
-    /// <summary>计算像素哈希（SHA256 over pixel bytes）。</summary>
+    /// <summary>计算像素哈希（SHA256 over pixel bytes，与逐字节全图哈希结果完全一致）。</summary>
     private static string ComputeHash(BitmapSource image)
     {
-        // 转为 Bgra32 后直接 CopyPixels 到托管数组。
-        // 早先多包了一层 WriteableBitmap，那会再复制一份全尺寸像素（4096² 约 64MB）却毫无必要：
-        // BitmapSource 本身就提供 CopyPixels(byte[], stride, offset)。
-        var converted = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
-        int stride = converted.PixelWidth * 4;
-        byte[] pixels = new byte[stride * converted.PixelHeight];
-        converted.CopyPixels(pixels, stride, 0);
+        // 分块（每块 32 行）+ ArrayPool 复用缓冲：4K 图不再每次分配 32~64MB 的 LOH 像素数组，
+        // 哈希输入仍是逐行 Bgra32 字节流，结果与一次性 ComputeHash(全图像素) 完全相同。
+        BitmapSource converted = image.Format == PixelFormats.Bgra32
+            ? image
+            : new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        converted.Freeze();
 
-        using var sha = System.Security.Cryptography.SHA256.Create();
-        return Convert.ToHexString(sha.ComputeHash(pixels));
+        int width = converted.PixelWidth;
+        int height = converted.PixelHeight;
+        int stride = checked(width * 4);
+        int rowsPerBand = Math.Max(1, Math.Min(32, 1_048_576 / Math.Max(1, stride)));
+        int bandStride = stride * rowsPerBand;
+        byte[] band = ArrayPool<byte>.Shared.Rent(bandStride);
+        try
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            for (int y = 0; y < height; y += rowsPerBand)
+            {
+                int rows = Math.Min(rowsPerBand, height - y);
+                converted.CopyPixels(new Int32Rect(0, y, width, rows), band, stride, 0);
+                hash.AppendData(band, 0, stride * rows);
+            }
+            return Convert.ToHexString(hash.GetHashAndReset());
+        }
+        finally
+        {
+            // 清零归还：截图像素可能含敏感内容，避免留在共享池中供后续租用者未写满区域读到
+            ArrayPool<byte>.Shared.Return(band, clearArray: true);
+        }
     }
 }

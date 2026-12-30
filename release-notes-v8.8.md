@@ -7,7 +7,7 @@
 | 文件 | 说明 |
 | --- | --- |
 | `MultiCopySetup-8.8.exe` | 安装包（推荐普通用户，双击安装） |
-| `MultiCopy-8.8-win-x64.zip` | 绿色免安装版（解压后双击 `MultiCopy.exe`，自包含 .NET 11 运行时，无需另装；请保持同目录下的 3 个 DLL 不动） |
+| `MultiCopy-8.8-win-x64.7z` | 绿色免安装版（约 50MB，用 7-Zip/Bandizip/WinRAR 或 Win11 24H2+ 资源管理器整体解压后双击 `MultiCopy.exe`；自包含 .NET 11 运行时，请保持目录内文件完整） |
 
 ### 本次更新
 
@@ -57,7 +57,7 @@
 
 ### 安装与使用
 
-1. 双击 `MultiCopySetup-8.8.exe` 安装，或解压 zip 后直接运行 `MultiCopy.exe`（保持同目录下的 3 个 DLL 不动）
+1. 双击 `MultiCopySetup-8.8.exe` 安装，或整体解压绿色版 `.7z` 后直接运行 `MultiCopy.exe`（保持目录内运行时文件完整）
 2. 启动后常驻系统托盘，照常用 `Ctrl+C` 复制，内容自动进入队列
 3. 按 `Alt+Z` 调出主窗口；顶部标签栏切换视图，右端「＋」新建分组
 4. 复制的内容需要微调时：右键条目「编辑…」或选中后按 `F2`，改完 `Ctrl+Enter` 确定；「快捷整理」可一键去末尾换行、去空行或合并为一行

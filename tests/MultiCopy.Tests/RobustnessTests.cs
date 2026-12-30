@@ -155,8 +155,15 @@ public sealed class CrashGuardTests
                 new HelpDialog();
                 new ImagePreviewWindow();
                 new TextPreviewWindow();
-                new SnippetManagerWindow(snippets, paste);
+                var managerWin = new SnippetManagerWindow(snippets, paste);
                 var palette = new SnippetPaletteWindow(snippets, paste);
+                // 片段列表已开启虚拟化：长片段库每次搜索按键只实例化可见行容器
+                if (managerWin.FindName("SnipList") is not System.Windows.Controls.ListBox mgrList
+                    || !System.Windows.Controls.VirtualizingPanel.GetIsVirtualizing(mgrList))
+                    throw new InvalidOperationException("片段管理窗列表未开启虚拟化");
+                if (palette.FindName("SnipList") is not System.Windows.Controls.ListBox palListForVirt
+                    || !System.Windows.Controls.VirtualizingPanel.GetIsVirtualizing(palListForVirt))
+                    throw new InvalidOperationException("速取框列表未开启虚拟化");
                 // 速取框右键菜单必须包含「编辑…」「删除」，且菜单项默认可见（不显示窗口，只展开行模板检查）
                 if (palette.FindName("SnipList") is not System.Windows.Controls.ListBox palList)
                     throw new InvalidOperationException("速取框缺少 SnipList");

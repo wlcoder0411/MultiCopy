@@ -25,7 +25,7 @@ public partial class SnippetManagerWindow : Window
     private bool _activated;                  // 当前是否处于"已激活可输入"状态
 
     /// <summary>过滤后的片段条目（供列表绑定）。</summary>
-    public ObservableCollection<SnippetEntry> Entries { get; } = new();
+    public Infrastructure.RangeObservableCollection<SnippetEntry> Entries { get; } = new();
 
     public SnippetManagerWindow(SnippetLibrary snippets, PasteExecutor paste)
     {
@@ -104,9 +104,10 @@ public partial class SnippetManagerWindow : Window
 
     private void RefreshList()
     {
-        Entries.Clear();
+        var next = new List<SnippetEntry>();
         foreach (var s in _snippets.Search(SnippetSearchBox.Text))
-            Entries.Add(new SnippetEntry(s));
+            next.Add(new SnippetEntry(s));
+        Entries.ReplaceAll(next);
     }
 
     private void SnippetSearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshList();
@@ -155,8 +156,8 @@ public partial class SnippetManagerWindow : Window
         var m = entry.Model;
         var result = SnippetEditDialog.Show(this, "编辑片段", m.Name, m.Content, m.IsSecret, m.Id);
         if (result == null) return;
+        // _snippets.Update 内部会持久化并触发 Changed → OnSnippetsChanged → RefreshList，此处无需再刷一次
         _snippets.Update(result.Id, result.Name, result.Content, result.IsSecret);
-        RefreshList();
     }
 
     /// <summary>删除片段（片段库内右键菜单，带不可恢复确认）。</summary>

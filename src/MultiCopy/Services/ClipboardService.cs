@@ -172,24 +172,27 @@ public sealed class ClipboardService
             try
             {
                 // GlobalSize 接收 HGLOBAL 句柄（hData），非锁定指针
-                IntPtr sizePtr = Win32.GlobalSize(hData);
-                if (sizePtr == IntPtr.Zero) return null;
-                int size = (int)sizePtr;
-                byte[] bytes = new byte[size];
-                Marshal.Copy(ptr, bytes, 0, size);
+                long sizeLong = Win32.GlobalSize(hData).ToInt64();
+                if (sizeLong <= 0 || sizeLong > int.MaxValue) return null;
+                int size = (int)sizeLong;
 
+                BitmapSource? image;
                 if (format == Constants.PngFormatId)
                 {
-                    // PNG 字节流：直接解码
-                    var image = DecodePng(bytes);
-                    if (image != null) return (image, image.PixelWidth, image.PixelHeight);
+                    using var stream = new LockedClipboardStream(ptr, size, prefix: null);
+                    image = DecodeBitmap(stream);
                 }
                 else
                 {
-                    // CF_DIB / CF_DIBV5：DIB 字节流（BITMAPINFOHEADER + 像素，可能含调色板）
-                    var image = DecodeDib(bytes);
-                    if (image != null) return (image, image.PixelWidth, image.PixelHeight);
+                    // CF_DIB / CF_DIBV5：直接按段流式读取锁定的内存 + 14 字节 BMP 文件头，
+                    // 不再分配 byte[size] 与 byte[14+size] 把 32MB+ 像素整块拷贝两遍（4K 图每次省约 65MB LOH）。
+                    byte[]? prefix = BuildBmpFileHeader(ptr, size);
+                    if (prefix == null) return null;
+                    using var stream = new LockedClipboardStream(ptr, size, prefix);
+                    image = DecodeBitmap(stream);
                 }
+
+                if (image != null) return (image, image.PixelWidth, image.PixelHeight);
             }
             finally
             {
@@ -203,15 +206,36 @@ public sealed class ClipboardService
         return null;
     }
 
-    /// <summary>从 PNG 字节流解码为已 Freeze 的 BitmapSource。</summary>
-    private static BitmapSource? DecodePng(byte[] bytes)
+    /// <summary>生成 14 字节 BITMAPFILEHEADER；DIB 数据非法（长度/头大小越界）时返回 null。</summary>
+    internal static byte[]? BuildBmpFileHeader(IntPtr dibPtr, int dibLength)
+    {
+        if (dibLength < 40) return null;
+        int biSize = Marshal.ReadInt32(dibPtr, 0);
+        if (biSize <= 0 || (long)biSize > dibLength) return null;
+        ushort bitCount = (ushort)Marshal.ReadInt16(dibPtr, 14);
+        long paletteSize = bitCount <= 8 ? (1L << bitCount) * 4 : 0L;
+        long offset = 14L + biSize + paletteSize;
+        long fileSize = 14L + dibLength;
+        if (offset > fileSize || fileSize > int.MaxValue) return null;
+
+        byte[] header = new byte[14];
+        header[0] = (byte)'B';
+        header[1] = (byte)'M';
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(2, 4), (int)fileSize);
+        // 6..9 保留位保持 0
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(10, 4), (int)offset);
+        return header;
+    }
+
+    /// <summary>从流解码为已 Freeze 的 BitmapSource（OnLoad 确保返回前已读完，流随后即可释放）。</summary>
+    internal static BitmapSource? DecodeBitmap(Stream stream)
     {
         try
         {
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
-            image.StreamSource = new MemoryStream(bytes);
+            image.StreamSource = stream;
             image.EndInit();
             image.Freeze();
             return image;
@@ -223,46 +247,79 @@ public sealed class ClipboardService
     }
 
     /// <summary>
-    /// 解析 DIB 字节流（CF_DIB / CF_DIBV5）。前置 BITMAPFILEHEADER 拼成完整 BMP 后用 BitmapDecoder 解码。
-    /// DIB = BITMAPINFOHEADER(+变长) + 可选调色板 + 像素。biSize 在 offset 0 决定头部长度，
-    /// biBitCount 在 offset 14 决定调色板大小。返回已 Freeze 的 BitmapSource。
+    /// 只读、可寻址的锁定剪贴板内存视图：先读可选的文件头 prefix，再按偏移从非托管指针 Marshal.Copy。
+    /// 生命周期严格限制在 GlobalLock / GlobalUnlock 之间，解码器读到的字节与原「整段拷贝后拼接」完全一致。
     /// </summary>
-    private static BitmapSource? DecodeDib(byte[] dibBytes)
+    internal sealed class LockedClipboardStream : Stream
     {
-        try
+        private readonly IntPtr _dataPtr;
+        private readonly int _dataLength;
+        private readonly byte[]? _prefix;
+        private readonly int _prefixLength;
+        private long _position;
+
+        public LockedClipboardStream(IntPtr dataPtr, int dataLength, byte[]? prefix)
         {
-            if (dibBytes.Length < 40) return null;
-            int biSize = BitConverter.ToInt32(dibBytes, 0);
-            if (biSize <= 0 || biSize > dibBytes.Length) return null;
-            ushort bitCount = BitConverter.ToUInt16(dibBytes, 14);
-
-            // 构造 BITMAPFILEHEADER(14) + DIB 字节，用 BitmapDecoder 解码
-            // BITMAPFILEHEADER: 'BM'(2) + bfSize(4) + 保留(4,全零) + bfOffBits(4)
-            // 调色板仅 biBitCount<=8 时存在，每项 4 字节
-            int paletteSize = bitCount <= 8 ? (1 << bitCount) * 4 : 0;
-            int offset = 14 + biSize + paletteSize;
-            int fileSize = 14 + dibBytes.Length;
-
-            var fileBytes = new byte[14 + dibBytes.Length];
-            fileBytes[0] = (byte)'B';
-            fileBytes[1] = (byte)'M';
-            BitConverter.GetBytes(fileSize).CopyTo(fileBytes, 2);
-            // offset 6-9 保留位保持 0（数组已初始化）
-            BitConverter.GetBytes(offset).CopyTo(fileBytes, 10);
-            Array.Copy(dibBytes, 0, fileBytes, 14, dibBytes.Length);
-
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            image.StreamSource = new MemoryStream(fileBytes);
-            image.EndInit();
-            image.Freeze();
-            return image;
+            _dataPtr = dataPtr;
+            _dataLength = dataLength;
+            _prefix = prefix;
+            _prefixLength = prefix?.Length ?? 0;
         }
-        catch
+
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => _prefixLength + (long)_dataLength;
+        public override long Position { get => _position; set => _position = value < 0 ? throw new ArgumentOutOfRangeException(nameof(value)) : value; }
+
+        public override int Read(byte[] buffer, int offset, int count)
         {
-            return null;
+            ArgumentNullException.ThrowIfNull(buffer);
+            ArgumentOutOfRangeException.ThrowIfNegative(offset);
+            ArgumentOutOfRangeException.ThrowIfNegative(count);
+            if (offset > buffer.Length - count) throw new ArgumentException("offset 与 count 超出缓冲区范围");
+
+            long remaining = Length - _position;
+            if (remaining <= 0 || count == 0) return 0;
+            int toRead = (int)Math.Min(count, remaining);
+            int written = 0;
+
+            if (_position < _prefixLength)
+            {
+                int part = (int)Math.Min(_prefixLength - _position, toRead);
+                Array.Copy(_prefix!, (int)_position, buffer, offset, part);
+                _position += part;
+                written += part;
+            }
+
+            if (written < toRead)
+            {
+                int dataOffset = checked((int)(_position - _prefixLength));
+                int dataCount = toRead - written;
+                Marshal.Copy(IntPtr.Add(_dataPtr, dataOffset), buffer, offset + written, dataCount);
+                _position += dataCount;
+                written += dataCount;
+            }
+            return written;
         }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            long next = origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => _position + offset,
+                SeekOrigin.End => Length + offset,
+                _ => throw new ArgumentOutOfRangeException(nameof(origin)),
+            };
+            if (next < 0) throw new IOException("不能将流位置移动到负值");
+            _position = next;
+            return _position;
+        }
+
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     /// <summary>

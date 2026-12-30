@@ -313,10 +313,15 @@ public sealed class ClipboardListenerService
     /// </summary>
     private TextClipboardItem? TryFindQueuedText(string text, bool includePinned)
     {
+        // 队列里每条文本的规范化结果已在 Text 赋值时缓存；这里只对本次新文本规范化一次，
+        // 比对时先用长度快速排除，不再为每条已存文本反复分配 Replace/TrimEnd 临时字符串。
         string normalized = NormalizeForDedup(text);
+        int normalizedLen = normalized.Length;
         foreach (var item in EnumerateScanTargets(includePinned))
         {
-            if (item is TextClipboardItem t && NormalizeForDedup(t.Text) == normalized)
+            if (item is TextClipboardItem t
+                && t.NormalizedTextForDedup.Length == normalizedLen
+                && string.Equals(t.NormalizedTextForDedup, normalized, StringComparison.Ordinal))
                 return t;
         }
         return null;
@@ -347,7 +352,7 @@ public sealed class ClipboardListenerService
     }
 
     private static string NormalizeForDedup(string text)
-        => text.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd();
+        => TextClipboardItem.NormalizeForDedup(text);
 
     /// <summary>
     /// 图片去重：尺寸 + 哈希双校验，1500ms 窗口内判定为重复。

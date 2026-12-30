@@ -21,4 +21,11 @@ public sealed class Snippet
 
     /// <summary>最近一次粘贴使用时间（用于片段排序：最近用过的优先）。</summary>
     public DateTime? LastUsedAt { get; set; }
+
+    // DPAPI 密文缓存（仅内存，不序列化）：片段内容未变时保存/更新 LastUsedAt 无需重算全库加密。
+    // 用源字符串引用相等判断有效性：内容被替换后自动重算；缓存随实例释放，不引入静态明文/密文驻留。
+    internal string? NameCipherSource;
+    internal string? NameCipherCache;
+    internal string? ContentCipherSource;
+    internal string? ContentCipherCache;
 }

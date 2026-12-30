@@ -281,10 +281,18 @@ public partial class MainWindow : Window
     }
 
     /// <summary>行集合重建后（容器被回收/重建）重新按指针位置识别悬停目标。</summary>
+    private bool _hoverRefreshQueued;
+
     private void OnRowsCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
-        // 容器重建发生在布局阶段之后，用 Input 优先级排到其后
-        Dispatcher.BeginInvoke(new Action(RefreshHoverFromPointer), DispatcherPriority.Input);
+        // 容器重建发生在布局阶段之后，用 Input 优先级排到其后；同一轮内多次变更只排一次回调
+        if (_hoverRefreshQueued) return;
+        _hoverRefreshQueued = true;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _hoverRefreshQueued = false;
+            RefreshHoverFromPointer();
+        }), DispatcherPriority.Input);
     }
 
     /// <summary>选择变化（自动续选/撤销恢复）时把对应行滚动到可见区域；预览打开时同步换图。</summary>

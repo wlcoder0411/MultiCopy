@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-11.0-512BD4.svg)](https://dotnet.microsoft.com/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6.svg)](#)
-[![Version](https://img.shields.io/badge/version-8.8-brightgreen.svg)](../../releases)
+[![Version](https://img.shields.io/badge/version-8.9-brightgreen.svg)](../../releases)
 
 ![MultiCopy 主界面（暗色主题）](docs/screenshots/origin.png)
 
@@ -101,13 +101,15 @@ MultiCopy 解决一个常见痛点：整理资料、填写表单、收集素材�
 
 ### 方式一：安装包（推荐普通用户）
 
-前往 [Releases](../../releases) 下载 `MultiCopySetup-8.8.exe`，双击安装即可。安装包支持中文界面、桌面快捷方式、开机自启选项。
+前往 [Releases](../../releases) 下载 `MultiCopySetup-8.9.exe`，双击安装即可。安装包支持中文界面、桌面快捷方式、开机自启选项。
 
 ### 方式二：绿色免安装
 
-前往 [Releases](../../releases) 下载绿色版压缩包，解压后双击 `MultiCopy.exe` 直接运行。自包含，无需安装 .NET 运行时；压缩包里另有 3 个运行时 DLL，需与 `MultiCopy.exe` 留在同一目录。
+绿色免安装版为 **`MultiCopy-8.9-win-x64.7z`（约 50MB）**：需用 **7-Zip / Bandizip / WinRAR** 或 **Windows 11 24H2+ 自带资源管理器**整体解压，解压后双击 `MultiCopy.exe` 即可直接运行（自包含 .NET 运行时，无需安装）。
 
-> 运行时已随程序打包，首次启动会把原生库解压到临时目录，慢 1–3 秒属正常。
+压缩包内是完整运行时目录，请**整体解压**后运行，不要只单独拷出 `MultiCopy.exe`。
+
+> 默认发行包为自包含散文件形态（只保留中英框架语言资源），安装包约 51MB；原生库直接随目录加载，无需每次启动额外解压单文件包。本机自己开发调试时，`publish\win-x64\` 目录本身就是已解压、可直接双击运行的绿色版。
 
 ## 快速上手
 
@@ -225,12 +227,16 @@ dotnet test tests\MultiCopy.Tests\MultiCopy.Tests.csproj
 ### 发布
 
 ```powershell
+# 默认紧凑自包含散文件版（安装包约 51MB，安装目录约 160MB）
+dotnet publish src\MultiCopy\MultiCopy.csproj -p:PublishProfile=win-x64-compact
+
+# 或切回单文件压缩版（约 75MB exe + 3 个外置运行时 DLL，安装包约 70MB）
 dotnet publish src\MultiCopy\MultiCopy.csproj -p:PublishProfile=win-x64-selfcontained
 ```
 
-产物在 `publish\win-x64\`：`MultiCopy.exe` 与 3 个必须同目录分发的运行时 DLL（自包含；为什么不是单个 exe 见发布配置里的说明）。首次自包含发布需要联网拉取 .NET 11 运行时包，成功一次后会进入本地 NuGet 缓存，之后可离线发布。
+产物输出在 `publish\win-x64\`，需整体分发该目录。紧凑配置通过不预先做单文件压缩（避免二次压缩损耗）、剔除中英以外卫星语言资源来减小安装包体积。首次自包含发布需要联网拉取 .NET 11 运行时包，成功一次后会进入本地 NuGet 缓存，之后可离线发布。
 
-也可运行项目根目录的 `publish.ps1` 一键生成绿色版 zip 与 Inno Setup 安装包。
+也可运行项目根目录的 `publish.ps1` 一键生成绿色版 7z 包（用系统内置 `tar.exe` 生成约 50MB 固实包）与 Inno Setup 安装包（默认紧凑配置，加 `-PublishProfile win-x64-selfcontained` 可切回单文件版），不生成 zip。
 
 ## 技术栈
 
@@ -280,6 +286,11 @@ publish.ps1                    一键发布脚本（本地使用）
 - **拖拽导出**：OLE `DataObject` 提供 `UnicodeText / Text / HTML`；图片额外写入临时 PNG 并附带 `FileDrop`
 
 ## 更新日志
+
+### v8.9
+
+- **性能优化**：文本预览与去重扫描不再为长文本反复整串分配，列表整批替换将单次队列变更的集合通知收敛为至多一次 Reset；片段库保存复用未变更条目的 DPAPI 密文并单次序列化主备文件；片段预览不再 `Split` 全文且速取框/管理窗开启虚拟化；4K 图片剪贴板读取、DIB 编码与像素哈希大幅降低大对象堆分配。
+- **发布体积优化**：新增 `win-x64-compact` 自包含散文件发布配置（剔除中英以外卫星语言资源，安装包约 51MB），保留原 `win-x64-selfcontained` 单文件配置可切回；绿色免安装统一产出最小体积的 7z 固实压缩包（约 50MB，不再生成 zip）。
 
 ### v8.8
 

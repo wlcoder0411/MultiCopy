@@ -40,10 +40,17 @@ public sealed partial class ClipboardTab : ObservableObject
     /// <summary>标签的稳定标识（RebuildTabs 恢复选中用）：分组用 Id，固定标签用 Kind。</summary>
     public string TabId => Kind == ClipboardTabKind.Group ? $"group:{Group?.Id}" : Kind.ToString();
 
+    /// <summary>
+    /// 构造时刻的 IsPinnedGroup 快照（供 RebuildTabs 判断能否安全复用本实例）。
+    /// IsPinnedGroup 实时读 Group.IsPinned 不发通知，不能直接拿实时 getter 与 Group.IsPinned 比较。
+    /// </summary>
+    internal bool SnapshotIsPinnedGroup { get; }
+
     public ClipboardTab(ClipboardTabKind kind, string title)
     {
         Kind = kind;
         Title = title ?? string.Empty;
+        SnapshotIsPinnedGroup = false;
     }
 
     public ClipboardTab(ClipboardGroup group)
@@ -51,5 +58,6 @@ public sealed partial class ClipboardTab : ObservableObject
         Kind = ClipboardTabKind.Group;
         Group = group ?? throw new ArgumentNullException(nameof(group));
         Title = group.Name;
+        SnapshotIsPinnedGroup = group.IsPinned;
     }
 }

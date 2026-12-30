@@ -48,7 +48,8 @@
                  HorizontalContentAlignment="Stretch"
                  BorderThickness="0" Background="Transparent"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 VirtualizingPanel.IsVirtualizing="False">
+                 VirtualizingPanel.IsVirtualizing="True"
+                 VirtualizingPanel.VirtualizationMode="Recycling">
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <!-- 右键菜单放在 DataTemplate 的 Border 上（Style Setter 里不能挂事件/菜单，

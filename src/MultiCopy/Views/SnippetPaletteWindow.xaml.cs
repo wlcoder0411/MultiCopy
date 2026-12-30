@@ -26,7 +26,7 @@ public partial class SnippetPaletteWindow : Window
     private readonly IntPtr _targetHwnd; // 打开时的前台窗口（粘贴目标）
 
     /// <summary>过滤后的片段条目（供列表绑定）。</summary>
-    public ObservableCollection<SnippetEntry> Entries { get; } = new();
+    public Infrastructure.RangeObservableCollection<SnippetEntry> Entries { get; } = new();
 
     public SnippetPaletteWindow(SnippetLibrary snippets, PasteExecutor paste)
     {
@@ -213,9 +213,10 @@ public partial class SnippetPaletteWindow : Window
 
     private void RefreshList()
     {
-        Entries.Clear();
+        var next = new List<SnippetEntry>();
         foreach (var s in _snippets.Search(SearchBox.Text))
-            Entries.Add(new SnippetEntry(s));
+            next.Add(new SnippetEntry(s));
+        Entries.ReplaceAll(next);
         EmptyHint.Visibility = Entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (Entries.Count > 0)
         {

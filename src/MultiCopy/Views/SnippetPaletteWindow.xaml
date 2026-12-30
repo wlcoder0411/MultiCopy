@@ -42,7 +42,8 @@
                      BorderThickness="0" Background="Transparent"
                      MaxHeight="320"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     VirtualizingPanel.IsVirtualizing="False">
+                     VirtualizingPanel.IsVirtualizing="True"
+                     VirtualizingPanel.VirtualizationMode="Recycling">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <Border Padding="6,4" CornerRadius="8" Cursor="Hand"

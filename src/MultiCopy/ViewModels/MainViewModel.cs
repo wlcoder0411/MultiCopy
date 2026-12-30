@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MultiCopy.Infrastructure;
 using MultiCopy.Models;
 using MultiCopy.Services;
 using MultiCopy.State;
@@ -28,11 +29,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     public ObservableCollection<ClipboardItem> PinnedItems => _queue.PinnedItems;
 
-    /// <summary>扁平显示行：区域标题行 + 内容行，直接绑定到 ListBox。</summary>
-    public ObservableCollection<ClipboardListEntry> Rows { get; } = new();
+    /// <summary>扁平显示行：区域标题行 + 内容行，直接绑定到 ListBox。整批替换只发一次 Reset。</summary>
+    public RangeObservableCollection<ClipboardListEntry> Rows { get; } = new();
 
-    /// <summary>顶部标签栏（全部 + 各分组）。由 RebuildTabs 随队列变化重建。</summary>
-    public ObservableCollection<ClipboardTab> Tabs { get; } = new();
+    /// <summary>顶部标签栏（全部 + 各分组）。复用标签实例，引用序列未变时不发集合通知。</summary>
+    public RangeObservableCollection<ClipboardTab> Tabs { get; } = new();
 
     /// <summary>当前选中的标签。仅由 SelectTab（用户点击）与 RebuildTabs（重建恢复）设置。</summary>
     [ObservableProperty]
@@ -261,16 +262,40 @@ public sealed partial class MainViewModel : ObservableObject
     /// 队列变化、搜索、标签切换都走这里。
     /// advanceIfMissing=true 时，若原选中项已被移除，按原位置自动续选下一项。
     /// </summary>
+    private ClipboardHeaderRow? _pinnedHeaderRow;
+
     public void RebuildRows(bool advanceIfMissing)
     {
         var previousItem = SelectedItem;
-        var rowsBefore = Rows.OfType<ClipboardItemRow>().ToList();
-        int previousItemIndex = previousItem == null
-            ? -1
-            : rowsBefore.FindIndex(r => ReferenceEquals(r.Item, previousItem));
+        // 一趟非 LINQ 扫描记录原选中项在内容行中的序号。行包装每次新建（不跨重建复用）：
+        // ClipboardItemRow 未实现 INotifyPropertyChanged，CanPin/IsPinnedContext 等计算属性依赖 DataContext 引用变化来重绑。
+        int previousItemIndex = -1;
+        int contentIdx = 0;
+        foreach (var r in Rows)
+        {
+            if (r is not ClipboardItemRow ir) continue;
+            if (previousItemIndex < 0 && previousItem != null && ReferenceEquals(ir.Item, previousItem))
+                previousItemIndex = contentIdx;
+            contentIdx++;
+        }
 
-        Rows.Clear();
         string? keyword = IsSearching ? SearchText!.Trim() : null;
+        var newRows = new List<ClipboardListEntry>(Rows.Count);
+
+        ClipboardItemRow Wrap(ClipboardItem item, ClipboardSectionKind rowKind, ClipboardGroup? group)
+            => new ClipboardItemRow(item, rowKind, group);
+
+        void AppendFiltered(IEnumerable<(ClipboardItem Item, ClipboardGroup? Group)> source)
+        {
+            foreach (var (item, group) in source)
+            {
+                if (keyword != null && !ItemMatches(item, keyword)) continue;
+                var rowKind = group != null ? ClipboardSectionKind.Group
+                    : item.IsPinned ? ClipboardSectionKind.Pinned
+                    : ClipboardSectionKind.Ungrouped;
+                newRows.Add(Wrap(item, rowKind, group));
+            }
+        }
 
         var kind = SelectedTab?.Kind ?? ClipboardTabKind.All;
         // 分组标签指向已删除的分组（理论上是 RebuildTabs 之前的瞬间状态）：退回全部
@@ -280,41 +305,63 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (kind == ClipboardTabKind.Group)
         {
-            AddRows(tabGroup!.Items.Select(i => (i, (ClipboardGroup?)tabGroup)), keyword);
+            foreach (var item in tabGroup!.Items)
+            {
+                if (keyword != null && !ItemMatches(item, keyword)) continue;
+                newRows.Add(Wrap(item, ClipboardSectionKind.Group, tabGroup));
+            }
         }
         else
         {
-            // 「全部」：置顶区（全局置顶 + 组内置顶）：有可见项才显示标题；其余内容按展示顺序平铺（不分区，避免页面过长）。
-            // 组内置顶项只在这里出现一次：EnumerateNormalWithGroup 已跳过它们，不会重复成两行。
-            // 行上带上所属分组，汇总视图里才能标出"来自哪个分组"（取消置顶后会回到那里）
-            var pinned = EnumeratePinnedWithGroup()
-                .Where(p => keyword == null || ItemMatches(p.Item, keyword))
-                .ToList();
-            if (pinned.Count > 0)
+            // 「全部」：置顶区有可见项才显示标题；其余内容按展示顺序平铺。边过滤边写列表，省去中间 ToList。
+            bool pinnedHeaderAdded = false;
+            foreach (var (item, group) in EnumeratePinnedWithGroup())
             {
-                Rows.Add(new ClipboardHeaderRow(ClipboardSectionKind.Pinned, null, "置顶"));
-                foreach (var (item, group) in pinned)
-                    Rows.Add(new ClipboardItemRow(item, ClipboardSectionKind.Pinned, group));
+                if (keyword != null && !ItemMatches(item, keyword)) continue;
+                if (!pinnedHeaderAdded)
+                {
+                    newRows.Add(_pinnedHeaderRow ??= new ClipboardHeaderRow(ClipboardSectionKind.Pinned, null, "置顶"));
+                    pinnedHeaderAdded = true;
+                }
+                newRows.Add(Wrap(item, ClipboardSectionKind.Pinned, group));
             }
-            AddRows(EnumerateNormalWithGroup(), keyword);
+            AppendFiltered(EnumerateNormalWithGroup());
         }
 
-        // 4. 选择恢复
+        Rows.ReplaceAll(newRows);
+
+        // 选择恢复（直接基于刚生成的 newRows，不依赖 Rows.Clear 触发的 TwoWay 绑定回写时序）
         if (previousItem == null) return;
 
-        var itemRows = Rows.OfType<ClipboardItemRow>().ToList();
-        var same = itemRows.FirstOrDefault(r => ReferenceEquals(r.Item, previousItem));
+        int itemRowCount = 0;
+        ClipboardItemRow? same = null;
+        foreach (var r in newRows)
+        {
+            if (r is not ClipboardItemRow ir) continue;
+            itemRowCount++;
+            if (ReferenceEquals(ir.Item, previousItem)) same ??= ir;
+        }
         if (same != null)
         {
             SelectedEntry = same;
             return;
         }
-        if (!advanceIfMissing || itemRows.Count == 0)
+        if (!advanceIfMissing || itemRowCount == 0)
         {
             SelectedEntry = null;
             return;
         }
-        SelectedEntry = itemRows[Math.Clamp(previousItemIndex, 0, itemRows.Count - 1)];
+        int fallbackIndex = Math.Clamp(previousItemIndex, 0, itemRowCount - 1);
+        int seen = 0;
+        foreach (var r in newRows)
+        {
+            if (r is not ClipboardItemRow ir) continue;
+            if (seen++ == fallbackIndex)
+            {
+                SelectedEntry = ir;
+                break;
+            }
+        }
     }
 
     /// <summary>
@@ -340,20 +387,6 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var g in Groups)
             foreach (var item in g.Items)
                 if (item.IsPinned) yield return (item, g);
-    }
-
-    /// <summary>把 (条目, 分组) 序列按关键字过滤后加入行列表；行 Kind 按归属推导，保证置顶/分组视觉正确。</summary>
-    private void AddRows(IEnumerable<(ClipboardItem Item, ClipboardGroup? Group)> source, string? keyword)
-    {
-        foreach (var (item, group) in source)
-        {
-            if (keyword != null && !ItemMatches(item, keyword)) continue;
-            Rows.Add(new ClipboardItemRow(item,
-                group != null ? ClipboardSectionKind.Group
-                    : item.IsPinned ? ClipboardSectionKind.Pinned
-                    : ClipboardSectionKind.Ungrouped,
-                group));
-        }
     }
 
     /// <summary>
@@ -388,8 +421,15 @@ public sealed partial class MainViewModel : ObservableObject
     {
         RebuildRows(advanceIfMissing);
 
-        AllEmpty = !Rows.OfType<ClipboardItemRow>().Any();
-        ShowEmptyState = AllEmpty && !Rows.OfType<ClipboardHeaderRow>().Any();
+        bool hasContent = false, hasHeader = false;
+        foreach (var r in Rows)
+        {
+            if (r is ClipboardItemRow) hasContent = true;
+            else if (r is ClipboardHeaderRow) hasHeader = true;
+            if (hasContent && hasHeader) break;
+        }
+        AllEmpty = !hasContent;
+        ShowEmptyState = AllEmpty && !hasHeader;
         SearchNoResult = IsSearching && AllEmpty;
         OnPropertyChanged(nameof(IsSearching));
 
@@ -425,17 +465,33 @@ public sealed partial class MainViewModel : ObservableObject
     private void RebuildTabs()
     {
         var previousId = SelectedTab?.TabId;
-        Tabs.Clear();
+        // 复用未变动的标签实例：普通复制/粘贴入队只改 Rows，不再清空重建整个标签栏
+        var oldById = new Dictionary<string, ClipboardTab>(Tabs.Count);
+        foreach (var t in Tabs) oldById.TryAdd(t.TabId, t);
 
-        Tabs.Add(new ClipboardTab(ClipboardTabKind.All, "全部"));
+        var desired = new List<ClipboardTab>(Groups.Count + 1);
+        if (oldById.TryGetValue(ClipboardTabKind.All.ToString(), out var allTab) && allTab.Kind == ClipboardTabKind.All)
+            desired.Add(allTab);
+        else
+            desired.Add(new ClipboardTab(ClipboardTabKind.All, "全部"));
+
         foreach (var g in Groups)
-            Tabs.Add(new ClipboardTab(g));
+        {
+            string tabId = "group:" + g.Id;
+            if (oldById.TryGetValue(tabId, out var t)
+                && ReferenceEquals(t.Group, g)
+                && t.SnapshotIsPinnedGroup == g.IsPinned) // IsPinnedGroup 不主动发通知：置顶态变化时必须换实例触发重绑
+                desired.Add(t);
+            else
+                desired.Add(new ClipboardTab(g));
+        }
 
         var selected = previousId == null
-            ? Tabs[0]
-            : Tabs.FirstOrDefault(t => t.TabId == previousId) ?? Tabs[0];
-        foreach (var t in Tabs)
+            ? desired[0]
+            : desired.FirstOrDefault(t => t.TabId == previousId) ?? desired[0];
+        foreach (var t in desired)
             t.IsSelected = ReferenceEquals(t, selected);
+        Tabs.ReplaceAll(desired);
         SelectedTab = selected;
     }
 

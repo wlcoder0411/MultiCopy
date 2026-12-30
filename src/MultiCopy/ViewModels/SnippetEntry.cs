@@ -33,9 +33,16 @@ public sealed class SnippetEntry
     private static string Preview(string content)
     {
         if (string.IsNullOrEmpty(content)) return string.Empty;
-        string line = content.Split('\n')[0].TrimEnd('\r');
-        if (line.Length > 60) line = line[..60] + "…";
-        if (content.Contains('\n')) line += " ↵";
+        // 只扫描首行索引，不能像 content.Split('\n')[0] 那样为整条内容切出全部子字符串
+        // （几千行的片段在每次搜索按键时会产生上百 MB 的临时字符串分配）。
+        int nl = content.IndexOf('\n');
+        int firstLineLen = nl >= 0 ? nl : content.Length;
+        while (firstLineLen > 0 && content[firstLineLen - 1] == '\r') firstLineLen--;
+
+        string line = firstLineLen <= 60
+            ? content.Substring(0, firstLineLen)
+            : content.Substring(0, 60) + "…";
+        if (nl >= 0) line += " ↵";
         return line;
     }
 }

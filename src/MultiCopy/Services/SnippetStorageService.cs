@@ -35,7 +35,8 @@ public static class SnippetStorageService
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        WriteIndented = true,
+        // 紧凑 JSON：片段库每次保存写主文件+备份两份，紧凑格式显著减少序列化与磁盘写入量
+        WriteIndented = false,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
@@ -93,7 +94,7 @@ public static class SnippetStorageService
 
                 if (string.IsNullOrEmpty(content)) continue;
 
-                target.Add(new Snippet
+                var item = new Snippet
                 {
                     Id = id,
                     Name = name,
@@ -101,7 +102,11 @@ public static class SnippetStorageService
                     IsSecret = dto.IsSecret,
                     CreatedAt = dto.CreatedAt == default ? DateTime.Now : dto.CreatedAt,
                     LastUsedAt = dto.LastUsedAt,
-                });
+                };
+                // 磁盘上本来就是密文：直接预填缓存，下次保存（哪怕只是 MarkUsed）无需重算 DPAPI
+                if (dto.NameEnc != null) { item.NameCipherSource = item.Name; item.NameCipherCache = dto.NameEnc; }
+                if (dto.ContentEnc != null) { item.ContentCipherSource = item.Content; item.ContentCipherCache = dto.ContentEnc; }
+                target.Add(item);
                 seenIds.Add(id);
             }
             catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException)
@@ -134,11 +139,35 @@ public static class SnippetStorageService
             var dtos = new List<SnippetDto>(snippets.Count + _unreadableDtos.Count);
             foreach (var s in snippets)
             {
+                string nameCipher;
+                if (s.NameCipherCache != null && ReferenceEquals(s.Name, s.NameCipherSource))
+                {
+                    nameCipher = s.NameCipherCache;
+                }
+                else
+                {
+                    nameCipher = EncryptString(s.Name ?? string.Empty, NameEntropy);
+                    s.NameCipherSource = s.Name;
+                    s.NameCipherCache = nameCipher;
+                }
+
+                string contentCipher;
+                if (s.ContentCipherCache != null && ReferenceEquals(s.Content, s.ContentCipherSource))
+                {
+                    contentCipher = s.ContentCipherCache;
+                }
+                else
+                {
+                    contentCipher = EncryptString(s.Content ?? string.Empty, ContentEntropy);
+                    s.ContentCipherSource = s.Content;
+                    s.ContentCipherCache = contentCipher;
+                }
+
                 dtos.Add(new SnippetDto
                 {
                     Id = string.IsNullOrEmpty(s.Id) ? Guid.NewGuid().ToString("N") : s.Id,
-                    NameEnc = EncryptString(s.Name ?? string.Empty, NameEntropy),
-                    ContentEnc = EncryptString(s.Content ?? string.Empty, ContentEntropy),
+                    NameEnc = nameCipher,
+                    ContentEnc = contentCipher,
                     IsSecret = s.IsSecret,
                     CreatedAt = s.CreatedAt,
                     LastUsedAt = s.LastUsedAt,
@@ -148,11 +177,13 @@ public static class SnippetStorageService
             if (string.Equals(_unreadableDir, AppPaths.DataDir, StringComparison.OrdinalIgnoreCase))
                 dtos.AddRange(_unreadableDtos);
 
-            if (!JsonFileStore.Save(FilePath, dtos, JsonOptions))
+            // 只序列化一次，同一份密文 JSON 字节原子写入主文件与备份；任何加密失败都在写盘前抛出并中止
+            byte[] utf8 = JsonSerializer.SerializeToUtf8Bytes(dtos, JsonOptions);
+            if (!JsonFileStore.SaveUtf8Bytes(FilePath, utf8))
                 return false;
 
             // 备份同样只含密文；写失败不影响主文件已保存的事实，只由 JsonFileStore 记日志
-            JsonFileStore.Save(BackupFilePath, dtos, JsonOptions);
+            JsonFileStore.SaveUtf8Bytes(BackupFilePath, utf8);
             return true;
         }
         catch (Exception ex)
